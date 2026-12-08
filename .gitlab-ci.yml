@@ -1,0 +1,75 @@
+# Tests and build on every push and merge request. Deploys to Forge from main once both pass.
+# The built dist/ is kept as an artifact (7 days) so it can be downloaded or deployed from a later job.
+
+image: node:22-slim
+
+stages:
+  - test
+  - build
+  - deploy
+
+variables:
+  npm_config_cache: "$CI_PROJECT_DIR/.npm"
+  npm_config_fund: "false"
+  npm_config_audit: "false"
+
+cache:
+  key:
+    files:
+      - package-lock.json
+  paths:
+    - .npm/
+
+default:
+  before_script:
+    - node -v
+    - npm ci --prefer-offline
+  interruptible: true
+
+workflow:
+  rules:
+    - if: $CI_PIPELINE_SOURCE == "merge_request_event"
+    - if: $CI_COMMIT_BRANCH && $CI_OPEN_MERGE_REQUESTS
+      when: never
+    - if: $CI_COMMIT_BRANCH
+    - if: $CI_COMMIT_TAG
+
+test:
+  stage: test
+  script:
+    - npm run check
+    - npm test
+
+build:
+  stage: build
+  needs: [test]
+  script:
+    - npm run build
+    - test -f dist/index.html && test -f dist/sw.js
+  artifacts:
+    name: "mm-mobile-$CI_COMMIT_SHORT_SHA"
+    paths:
+      - dist/
+    expire_in: 7 days
+
+# Asks Forge to deploy (Forge pulls the commit and runs its deploy script: npm ci && npm run build).
+# Forks: change environment.url below to your own host.
+# Needs the CI/CD variable FORGE_DEPLOY_URL: Forge → site → Deployments → "Deployment Trigger URL".
+# Set it Masked and Protected. Turn off Forge "Quick Deploy" so only green pipelines deploy.
+deploy:
+  stage: deploy
+  image: curlimages/curl:latest
+  needs:
+    - job: build
+      artifacts: false # Forge builds on the server; no need to download dist/
+  before_script: []
+  cache: []
+  interruptible: false
+  resource_group: production # one deploy at a time, in order
+  environment:
+    name: production
+    url: https://app.misionmascota.org
+  rules:
+    - if: $CI_COMMIT_BRANCH == $CI_DEFAULT_BRANCH && $FORGE_DEPLOY_URL
+  script:
+    - curl --fail --silent --show-error --retry 3 --retry-all-errors --max-time 30 -X POST "$FORGE_DEPLOY_URL" -o /dev/null -w "Forge answered %{http_code}\n"

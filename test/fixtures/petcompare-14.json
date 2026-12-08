@@ -1,0 +1,639 @@
+{
+ "engine": "misionmascota-petcompare/14",
+ "source": "MEIDAM-AR Intercambio 0.3.0, Anexo D",
+ "vectors": [
+  {
+   "name": "identicos",
+   "at": "2026-11-20T12:00:00-03:00",
+   "left": {
+    "meidam_version": "0.3.0",
+    "pet": {
+     "species": "D",
+     "gender": "M",
+     "date_of_birth": "2021-03-01",
+     "is_neutered": "Y",
+     "size": 3,
+     "coat_length": 1,
+     "coat_color_1": "#654321",
+     "coat_color_2": "#FFFFFF",
+     "eyes_color": "#5A3C28",
+     "collar": "Y",
+     "collar_color": "#FF0000",
+     "idtag": "N"
+    },
+    "lost_pet": {
+     "status": "A",
+     "lost_at": "2026-11-15",
+     "location": {
+      "country": "AR",
+      "state": "Buenos Aires",
+      "lat": -34.727,
+      "lng": -58.395
+     },
+     "origin": {
+      "publisher": "ejemplo.org",
+      "id": "P-1",
+      "url": "https://ejemplo.org/casos/P-1"
+     }
+    }
+   },
+   "right": {
+    "meidam_version": "0.3.0",
+    "pet": {
+     "species": "D",
+     "gender": "M",
+     "date_of_birth": "2021-03-01",
+     "is_neutered": "Y",
+     "size": 3,
+     "coat_length": 1,
+     "coat_color_1": "#654321",
+     "coat_color_2": "#FFFFFF",
+     "eyes_color": "#5A3C28",
+     "collar": "Y",
+     "collar_color": "#FF0000",
+     "idtag": "N"
+    },
+    "found_pet": {
+     "status": "A",
+     "found_at": "2026-11-17",
+     "location": {
+      "country": "AR",
+      "state": "Buenos Aires",
+      "lat": -34.733,
+      "lng": -58.352
+     },
+     "origin": {
+      "publisher": "ejemplo.org",
+      "id": "H-1",
+      "url": "https://ejemplo.org/casos/H-1"
+     }
+    }
+   },
+   "expected": {
+    "preselected": true,
+    "excluded_by": null,
+    "criteria": {
+     "breed_id": null,
+     "size": 1,
+     "age": 1,
+     "coat_colors": 1,
+     "eyes_color": 1,
+     "coat_length": 1,
+     "tail_length": null,
+     "neutered": 1,
+     "collar": 1,
+     "collar_color": 1,
+     "idtag": 0.5,
+     "tags": null,
+     "distance_bonus": 0.9514
+    },
+    "score": 337.5696,
+    "applicable_weight": 350,
+    "percentage": 96,
+    "physical": 96,
+    "distance_km": 4,
+    "radius_km": 82
+   }
+  },
+  {
+   "name": "sexo-indeterminado",
+   "at": "2026-11-20T12:00:00-03:00",
+   "left": {
+    "meidam_version": "0.3.0",
+    "pet": {
+     "species": "D",
+     "gender": "M",
+     "date_of_birth": "2021-03-01",
+     "is_neutered": "Y",
+     "size": 3,
+     "coat_length": 1,
+     "coat_color_1": "#654321",
+     "coat_color_2": "#FFFFFF",
+     "eyes_color": "#5A3C28",
+     "collar": "Y",
+     "collar_color": "#FF0000",
+     "idtag": "N"
+    },
+    "lost_pet": {
+     "status": "A",
+     "lost_at": "2026-11-15",
+     "location": {
+      "country": "AR",
+      "state": "Buenos Aires",
+      "lat": -34.727,
+      "lng": -58.395
+     },
+     "origin": {
+      "publisher": "ejemplo.org",
+      "id": "P-1",
+      "url": "https://ejemplo.org/casos/P-1"
+     }
+    }
+   },
+   "right": {
+    "meidam_version": "0.3.0",
+    "pet": {
+     "species": "D",
+     "gender": "U",
+     "date_of_birth": "2021-03-01",
+     "is_neutered": "Y",
+     "size": 3,
+     "coat_length": 1,
+     "coat_color_1": "#654321",
+     "coat_color_2": "#FFFFFF",
+     "eyes_color": "#5A3C28",
+     "collar": "Y",
+     "collar_color": "#FF0000",
+     "idtag": "N"
+    },
+    "found_pet": {
+     "status": "A",
+     "found_at": "2026-11-17",
+     "location": {
+      "country": "AR",
+      "state": "Buenos Aires",
+      "lat": -34.733,
+      "lng": -58.352
+     },
+     "origin": {
+      "publisher": "ejemplo.org",
+      "id": "H-1",
+      "url": "https://ejemplo.org/casos/H-1"
+     }
+    }
+   },
+   "expected": {
+    "preselected": true,
+    "excluded_by": null,
+    "criteria": {
+     "breed_id": null,
+     "size": 1,
+     "age": 1,
+     "coat_colors": 1,
+     "eyes_color": 1,
+     "coat_length": 1,
+     "tail_length": null,
+     "neutered": 1,
+     "collar": 1,
+     "collar_color": 1,
+     "idtag": 0.5,
+     "tags": null,
+     "distance_bonus": 0.9514
+    },
+    "score": 286.9342,
+    "applicable_weight": 350,
+    "percentage": 81,
+    "physical": 82,
+    "distance_km": 4,
+    "radius_km": 82
+   }
+  },
+  {
+   "name": "datos-faltantes",
+   "at": "2026-11-20T12:00:00-03:00",
+   "left": {
+    "meidam_version": "0.3.0",
+    "pet": {
+     "species": "D",
+     "gender": "M",
+     "date_of_birth": "2021-03-01",
+     "is_neutered": "Y",
+     "size": 3,
+     "coat_length": 1,
+     "coat_color_1": "#654321",
+     "coat_color_2": "#FFFFFF",
+     "eyes_color": "#5A3C28",
+     "collar": "Y",
+     "collar_color": "#FF0000",
+     "idtag": "N"
+    },
+    "lost_pet": {
+     "status": "A",
+     "lost_at": "2026-11-15",
+     "location": {
+      "country": "AR",
+      "state": "Buenos Aires",
+      "lat": -34.727,
+      "lng": -58.395
+     },
+     "origin": {
+      "publisher": "ejemplo.org",
+      "id": "P-1",
+      "url": "https://ejemplo.org/casos/P-1"
+     }
+    }
+   },
+   "right": {
+    "meidam_version": "0.3.0",
+    "pet": {
+     "species": "D",
+     "gender": "M",
+     "size": 3,
+     "coat_length": 1,
+     "coat_color_1": "#654321",
+     "collar": "Y",
+     "idtag": "N"
+    },
+    "found_pet": {
+     "status": "A",
+     "found_at": "2026-11-17",
+     "location": {
+      "country": "AR",
+      "state": "Buenos Aires",
+      "lat": -34.733,
+      "lng": -58.352
+     },
+     "origin": {
+      "publisher": "ejemplo.org",
+      "id": "H-1",
+      "url": "https://ejemplo.org/casos/H-1"
+     }
+    }
+   },
+   "expected": {
+    "preselected": true,
+    "excluded_by": null,
+    "criteria": {
+     "breed_id": null,
+     "size": 1,
+     "age": 0,
+     "coat_colors": 0.725,
+     "eyes_color": 0,
+     "coat_length": 1,
+     "tail_length": null,
+     "neutered": 0.5,
+     "collar": 1,
+     "collar_color": 0,
+     "idtag": 0.5,
+     "tags": null,
+     "distance_bonus": 0.9514
+    },
+    "score": 262.8196,
+    "applicable_weight": 350,
+    "percentage": 75,
+    "physical": 71,
+    "distance_km": 4,
+    "radius_km": 82
+   }
+  },
+  {
+   "name": "colores-en-otro-orden",
+   "at": "2026-11-20T12:00:00-03:00",
+   "left": {
+    "meidam_version": "0.3.0",
+    "pet": {
+     "species": "D",
+     "gender": "M",
+     "date_of_birth": "2021-03-01",
+     "is_neutered": "Y",
+     "size": 3,
+     "coat_length": 1,
+     "coat_color_1": "#654321",
+     "coat_color_2": "#FFFFFF",
+     "eyes_color": "#5A3C28",
+     "collar": "Y",
+     "collar_color": "#FF0000",
+     "idtag": "N"
+    },
+    "lost_pet": {
+     "status": "A",
+     "lost_at": "2026-11-15",
+     "location": {
+      "country": "AR",
+      "state": "Buenos Aires",
+      "lat": -34.727,
+      "lng": -58.395
+     },
+     "origin": {
+      "publisher": "ejemplo.org",
+      "id": "P-1",
+      "url": "https://ejemplo.org/casos/P-1"
+     }
+    }
+   },
+   "right": {
+    "meidam_version": "0.3.0",
+    "pet": {
+     "species": "D",
+     "gender": "M",
+     "date_of_birth": "2021-03-01",
+     "is_neutered": "Y",
+     "size": 3,
+     "coat_length": 1,
+     "coat_color_1": "#FFFFFF",
+     "coat_color_2": "#654321",
+     "eyes_color": "#5A3C28",
+     "collar": "Y",
+     "collar_color": "#FF0000",
+     "idtag": "N",
+     "coat_color_3": "#000000"
+    },
+    "found_pet": {
+     "status": "A",
+     "found_at": "2026-11-17",
+     "location": {
+      "country": "AR",
+      "state": "Buenos Aires",
+      "lat": -34.733,
+      "lng": -58.352
+     },
+     "origin": {
+      "publisher": "ejemplo.org",
+      "id": "H-1",
+      "url": "https://ejemplo.org/casos/H-1"
+     }
+    }
+   },
+   "expected": {
+    "preselected": true,
+    "excluded_by": null,
+    "criteria": {
+     "breed_id": null,
+     "size": 1,
+     "age": 1,
+     "coat_colors": 0.3667,
+     "eyes_color": 1,
+     "coat_length": 1,
+     "tail_length": null,
+     "neutered": 1,
+     "collar": 1,
+     "collar_color": 1,
+     "idtag": 0.5,
+     "tags": null,
+     "distance_bonus": 0.9514
+    },
+    "score": 280.5696,
+    "applicable_weight": 350,
+    "percentage": 80,
+    "physical": 77,
+    "distance_km": 4,
+    "radius_km": 82
+   }
+  },
+  {
+   "name": "radio-ampliado",
+   "at": "2027-01-20T12:00:00-03:00",
+   "left": {
+    "meidam_version": "0.3.0",
+    "pet": {
+     "species": "D",
+     "gender": "M",
+     "date_of_birth": "2021-03-01",
+     "is_neutered": "Y",
+     "size": 3,
+     "coat_length": 1,
+     "coat_color_1": "#654321",
+     "coat_color_2": "#FFFFFF",
+     "eyes_color": "#5A3C28",
+     "collar": "Y",
+     "collar_color": "#FF0000",
+     "idtag": "N"
+    },
+    "lost_pet": {
+     "status": "A",
+     "lost_at": "2026-11-15",
+     "location": {
+      "country": "AR",
+      "state": "Buenos Aires",
+      "lat": -34.727,
+      "lng": -58.395
+     },
+     "origin": {
+      "publisher": "ejemplo.org",
+      "id": "P-1",
+      "url": "https://ejemplo.org/casos/P-1"
+     }
+    }
+   },
+   "right": {
+    "meidam_version": "0.3.0",
+    "pet": {
+     "species": "D",
+     "gender": "M",
+     "date_of_birth": "2021-03-01",
+     "is_neutered": "Y",
+     "size": 3,
+     "coat_length": 1,
+     "coat_color_1": "#654321",
+     "coat_color_2": "#FFFFFF",
+     "eyes_color": "#5A3C28",
+     "collar": "Y",
+     "collar_color": "#FF0000",
+     "idtag": "N"
+    },
+    "found_pet": {
+     "status": "A",
+     "found_at": "2027-01-10",
+     "location": {
+      "country": "AR",
+      "state": "Buenos Aires",
+      "lat": -33.646,
+      "lng": -58.395
+     },
+     "origin": {
+      "publisher": "ejemplo.org",
+      "id": "H-1",
+      "url": "https://ejemplo.org/casos/H-1"
+     }
+    }
+   },
+   "expected": {
+    "preselected": true,
+    "excluded_by": null,
+    "criteria": {
+     "breed_id": null,
+     "size": 1,
+     "age": 1,
+     "coat_colors": 1,
+     "eyes_color": 1,
+     "coat_length": 1,
+     "tail_length": null,
+     "neutered": 1,
+     "collar": 1,
+     "collar_color": 1,
+     "idtag": 0.5,
+     "tags": null,
+     "distance_bonus": 0.6255
+    },
+    "score": 321.277,
+    "applicable_weight": 350,
+    "percentage": 91,
+    "physical": 96,
+    "distance_km": 120.2,
+    "radius_km": 321
+   }
+  },
+  {
+   "name": "fecha-anterior",
+   "at": "2026-11-20T12:00:00-03:00",
+   "left": {
+    "meidam_version": "0.3.0",
+    "pet": {
+     "species": "D",
+     "gender": "M",
+     "date_of_birth": "2021-03-01",
+     "is_neutered": "Y",
+     "size": 3,
+     "coat_length": 1,
+     "coat_color_1": "#654321",
+     "coat_color_2": "#FFFFFF",
+     "eyes_color": "#5A3C28",
+     "collar": "Y",
+     "collar_color": "#FF0000",
+     "idtag": "N"
+    },
+    "lost_pet": {
+     "status": "A",
+     "lost_at": "2026-11-15",
+     "location": {
+      "country": "AR",
+      "state": "Buenos Aires",
+      "lat": -34.727,
+      "lng": -58.395
+     },
+     "origin": {
+      "publisher": "ejemplo.org",
+      "id": "P-1",
+      "url": "https://ejemplo.org/casos/P-1"
+     }
+    }
+   },
+   "right": {
+    "meidam_version": "0.3.0",
+    "pet": {
+     "species": "D",
+     "gender": "M",
+     "date_of_birth": "2021-03-01",
+     "is_neutered": "Y",
+     "size": 3,
+     "coat_length": 1,
+     "coat_color_1": "#654321",
+     "coat_color_2": "#FFFFFF",
+     "eyes_color": "#5A3C28",
+     "collar": "Y",
+     "collar_color": "#FF0000",
+     "idtag": "N"
+    },
+    "found_pet": {
+     "status": "A",
+     "found_at": "2026-11-10",
+     "location": {
+      "country": "AR",
+      "state": "Buenos Aires",
+      "lat": -34.733,
+      "lng": -58.352
+     },
+     "origin": {
+      "publisher": "ejemplo.org",
+      "id": "H-1",
+      "url": "https://ejemplo.org/casos/H-1"
+     }
+    }
+   },
+   "expected": {
+    "preselected": false,
+    "excluded_by": "fecha",
+    "criteria": {
+     "breed_id": null,
+     "size": 1,
+     "age": 1,
+     "coat_colors": 1,
+     "eyes_color": 1,
+     "coat_length": 1,
+     "tail_length": null,
+     "neutered": 1,
+     "collar": 1,
+     "collar_color": 1,
+     "idtag": 0.5,
+     "tags": null,
+     "distance_bonus": 0.9514
+    },
+    "score": 337.5696,
+    "applicable_weight": 350,
+    "percentage": 96,
+    "physical": 96,
+    "distance_km": 4,
+    "radius_km": 82
+   }
+  },
+  {
+   "name": "sexo-opuesto",
+   "at": "2026-11-20T12:00:00-03:00",
+   "left": {
+    "meidam_version": "0.3.0",
+    "pet": {
+     "species": "D",
+     "gender": "M",
+     "date_of_birth": "2021-03-01",
+     "is_neutered": "Y",
+     "size": 3,
+     "coat_length": 1,
+     "coat_color_1": "#654321",
+     "coat_color_2": "#FFFFFF",
+     "eyes_color": "#5A3C28",
+     "collar": "Y",
+     "collar_color": "#FF0000",
+     "idtag": "N"
+    },
+    "lost_pet": {
+     "status": "A",
+     "lost_at": "2026-11-15",
+     "location": {
+      "country": "AR",
+      "state": "Buenos Aires",
+      "lat": -34.727,
+      "lng": -58.395
+     },
+     "origin": {
+      "publisher": "ejemplo.org",
+      "id": "P-1",
+      "url": "https://ejemplo.org/casos/P-1"
+     }
+    }
+   },
+   "right": {
+    "meidam_version": "0.3.0",
+    "pet": {
+     "species": "D",
+     "gender": "F",
+     "date_of_birth": "2021-03-01",
+     "is_neutered": "Y",
+     "size": 3,
+     "coat_length": 1,
+     "coat_color_1": "#654321",
+     "coat_color_2": "#FFFFFF",
+     "eyes_color": "#5A3C28",
+     "collar": "Y",
+     "collar_color": "#FF0000",
+     "idtag": "N"
+    },
+    "found_pet": {
+     "status": "A",
+     "found_at": "2026-11-17",
+     "location": {
+      "country": "AR",
+      "state": "Buenos Aires",
+      "lat": -34.733,
+      "lng": -58.352
+     },
+     "origin": {
+      "publisher": "ejemplo.org",
+      "id": "H-1",
+      "url": "https://ejemplo.org/casos/H-1"
+     }
+    }
+   },
+   "expected": {
+    "preselected": false,
+    "excluded_by": "sexo",
+    "criteria": [],
+    "score": 0,
+    "applicable_weight": 535,
+    "percentage": 0,
+    "physical": 0,
+    "distance_km": 4,
+    "radius_km": 82
+   }
+  }
+ ]
+}

@@ -1,0 +1,252 @@
+:root {
+  /* Misión Mascota brand (misionmascota.org): orange-500 theme, logo ink grey, Tailwind gray surfaces. */
+  --brand: #f97316; /* theme-color, bars, highlights: never as text or behind white text (2.8:1) */
+  --ink: #545454; /* logo grey */
+  --bg: #f9fafb;
+  --card: #ffffff;
+  --soft: #f3f4f6;
+  --line: #e5e7eb;
+  --text: #111827;
+  --muted: #6b7280;
+  --accent: #c2410c; /* orange-700: brand orange dark enough for text and white labels (5.2:1) */
+  --accent-ink: #ffffff;
+  --lost: #dc2626;
+  --found: #15803d;
+  --seen: #2563eb;
+  --danger: #dc2626;
+  --warn: #b45309;
+  color-scheme: light;
+  font-family: 'Figtree Variable', system-ui, -apple-system, 'Segoe UI', Roboto, sans-serif; /* as on misionmascota.org */
+  font-size: 16px;
+  line-height: 1.45;
+  -webkit-text-size-adjust: 100%;
+  -webkit-tap-highlight-color: transparent;
+}
+:root[data-theme='dark'] {
+  color-scheme: dark;
+  --ink: #d1d5db;
+  --bg: #111827;
+  --card: #1f2937;
+  --soft: #273244;
+  --line: #374151;
+  --text: #f3f4f6;
+  --muted: #9ca3af;
+  --accent: #fb923c; /* orange-400 on dark surfaces; labels on it are dark */
+  --accent-ink: #1c1917;
+  --lost: #f87171;
+  --found: #4ade80;
+  --seen: #60a5fa;
+  --danger: #f87171;
+  --warn: #fbbf24;
+}
+* {
+  box-sizing: border-box;
+}
+html,
+body {
+  margin: 0;
+  background: var(--bg);
+  color: var(--text);
+}
+body {
+  overscroll-behavior-y: contain;
+}
+a {
+  color: var(--accent);
+}
+h1 {
+  font-size: 1.25rem;
+  margin: 0;
+}
+h2 {
+  font-size: 1.05rem;
+  margin: 0 0 0.6rem;
+}
+.bar {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+  min-height: 3.4rem;
+  padding-top: env(safe-area-inset-top);
+}
+.icon {
+  width: 2.4rem;
+  height: 2.4rem;
+  border: 0;
+  border-radius: 50%;
+  background: var(--soft);
+  color: inherit;
+  font-size: 1.5rem;
+  line-height: 1;
+}
+.btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 0.4rem;
+  min-height: 2.75rem;
+  padding: 0.55rem 1rem;
+  border-radius: 12px;
+  border: 1px solid var(--line);
+  background: var(--card);
+  color: var(--text);
+  font: inherit;
+  font-weight: 600;
+  text-decoration: none;
+  cursor: pointer;
+}
+.btn.primary {
+  background: var(--accent);
+  border-color: var(--accent);
+  color: var(--accent-ink);
+}
+.btn.ghost {
+  background: transparent;
+  border-color: transparent;
+  color: var(--muted);
+}
+.btn.danger {
+  background: var(--danger);
+  border-color: var(--danger);
+  color: #fff;
+}
+.btn.small {
+  min-height: 2.2rem;
+  padding: 0.3rem 0.7rem;
+  font-size: 0.85rem;
+}
+.btn.wide {
+  width: 100%;
+}
+.btn:disabled {
+  opacity: 0.5;
+}
+.row {
+  display: flex;
+  gap: 0.5rem;
+  flex-wrap: wrap;
+}
+input:not([type='radio']):not([type='checkbox']):not([type='range']):not([type='file']),
+select,
+textarea {
+  width: 100%;
+  min-height: 2.75rem;
+  padding: 0.55rem 0.75rem;
+  border-radius: 10px;
+  border: 1px solid var(--line);
+  background: var(--bg);
+  color: var(--text);
+  font: inherit;
+}
+input[type='range'] {
+  width: 100%;
+  accent-color: var(--accent);
+}
+label {
+  display: grid;
+  gap: 0.3rem;
+  font-size: 0.9rem;
+}
+.seg {
+  display: flex;
+  gap: 0.35rem;
+}
+.seg.wrap {
+  flex-wrap: wrap;
+}
+.seg label {
+  flex: 1 1 auto;
+  display: block;
+  text-align: center;
+  padding: 0.6rem 0.5rem;
+  border-radius: 10px;
+  border: 1px solid var(--line);
+  background: var(--bg);
+  font-size: 0.9rem;
+  cursor: pointer;
+}
+.seg label.on {
+  border-color: var(--accent);
+  background: color-mix(in srgb, var(--accent) 12%, transparent);
+  font-weight: 600;
+}
+.seg input {
+  position: absolute;
+  opacity: 0;
+  pointer-events: none;
+}
+.seg label:has(input:focus-visible) {
+  outline: 2px solid var(--accent);
+}
+.chips button {
+  flex: 0 0 auto;
+  padding: 0.4rem 0.8rem;
+  border-radius: 99px;
+  border: 1px solid var(--line);
+  background: var(--card);
+  color: inherit;
+  font: inherit;
+  font-size: 0.85rem;
+}
+.chips button.on {
+  background: var(--text);
+  color: var(--bg);
+  border-color: var(--text);
+}
+.kind {
+  font-size: 0.72rem;
+  font-weight: 700;
+  text-transform: uppercase;
+  letter-spacing: 0.02em;
+  padding: 0.1rem 0.45rem;
+  border-radius: 99px;
+  color: #fff;
+}
+.kL {
+  background: var(--lost);
+}
+.kF {
+  background: var(--found);
+}
+.kS {
+  background: var(--seen);
+}
+[data-theme='dark'] .kind {
+  color: #111;
+}
+.pill {
+  font-size: 0.75rem;
+  padding: 0.1rem 0.5rem;
+  border-radius: 99px;
+  background: var(--soft);
+  color: var(--muted);
+}
+.help {
+  font-size: 0.85rem;
+  color: var(--muted);
+}
+.error {
+  color: var(--danger);
+}
+.empty {
+  color: var(--muted);
+}
+:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+}
+@media (prefers-reduced-motion: reduce) {
+  * {
+    transition: none !important;
+  }
+}
+
+/* Lists of case cards: rows, or photo tiles in the photo view. */
+.cards {
+  display: grid;
+  gap: 0.5rem;
+}
+.cards.grid {
+  grid-template-columns: repeat(auto-fill, minmax(150px, 1fr));
+  gap: 0.6rem;
+}

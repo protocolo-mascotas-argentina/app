@@ -1,0 +1,125 @@
+# Misión Mascota (mobile PWA)
+
+A pet-case app that works with no server. Each phone stores cases in IndexedDB. Two phones swap the cases each one lacks by
+showing QR codes to each other. Matching runs on the phone. The app can import public posts from misionmascota.org and,
+when the family agrees, publish their own lost and found cases there, but it does not need the site to work.
+
+## Commands
+
+```sh
+npm install
+npm run dev       # http://localhost:5173 (camera works on localhost; on a real phone use HTTPS)
+npm test          # unit tests: base45, Bloom, frames, signatures, SDP, matching, mapping
+npm run check     # types
+npm run build     # → dist/ (static files)
+```
+
+## Configuration
+
+Build-time settings go in `.env.local` (see `.env.example`): the misionmascota.org API, the map tile server, the
+donation link and the public source URL. The defaults are the official deployment.
+
+## Deploy (subdomain)
+
+1. `npm run build`
+2. Upload `dist/` to the host, e.g. `app.misionmascota.org`. Any static hosting works: nginx, Cloudflare Pages, S3.
+   Sample config: `deploy/nginx.conf`.
+3. `index.html`, `sw.js` and `manifest.webmanifest` need `Cache-Control: no-cache`. `assets/*` are immutable.
+
+**Updates:** deploy new files and nothing else. Open phones download the new version in the background and show a banner
+saying a new version is available. Tapping it applies the update. Data is not touched.
+
+Paths are relative (`base: './'`), so the app also works from a sub-path.
+
+## How it works
+
+| Piece | File | Notes |
+|---|---|---|
+| Data | `lib/types.ts`, `lib/db.ts` | IndexedDB (`idb`, 1 KB). Field codes follow **MEIDAM-AR 0.3.0** |
+| Identity | `lib/identity.ts` | Ed25519 (WebCrypto), one key pair per phone. Only the author can change or close a case |
+| Wire format | `lib/wire.ts` | Fixed-order signed tuple. Photos travel outside the signature, each checked against a signed SHA-256 digest |
+| Photos | `lib/image.ts` | Two versions: thumbnail 320 px ≤24 KB (lists, QR) and HD ≤1280 px ≤200 KB (case page, direct connection only). WebP, JPEG where WebP can't be encoded |
+| Extra photos | `lib/gallery.ts`, `lib/db.ts` (`blobs`) | Up to 5 more per case. Their digests go in a gallery record signed apart from the case (wire element 6, so older phones still verify the case). Bytes live in the `blobs` store keyed by digest; unused ones are deleted at start-up. Matching compares every photo pair |
+| Messages | `lib/codec.ts` | CBOR + built-in `deflate-raw` |
+| QR | `lib/frames.ts`, `lib/base45.ts` | Base45 (QR alphanumeric mode), 480 B frames shown in a loop; the reader collects frames in any order |
+| Reading QR | `lib/qrscan.ts` | Built-in `BarcodeDetector`; on iPhone, zxing-wasm served by the app itself (works offline) |
+| Direct link | `lib/rtc.ts` | WebRTC whose offer and answer travel in the QR codes (~150 B). No signaling server |
+| Sync | `lib/sync.ts`, `pages/Sync.svelte` | Bloom filter of "what I have" + area of interest → only the missing cases are sent. Each filter has a random salt, so a false positive in one sync is not one in the next |
+| Matching | `lib/match.ts`, `lib/match.worker.ts` | Rules + 0-100 score + photo dHash, in a Web Worker. Notifies at ≥70 |
+| Community votes | `lib/votes.ts`, `components/VoteBar.svelte` | Anyone looking at a possible match can vote "Puede ser" / "No es". Each vote is `['v',1,a,b,val,t,voter]` signed with the phone key: one per phone per pair, newest wins, 0 takes it back. Stored in the `votes` store; travel in every sync (own Bloom filter `vb` in Hello/Request, `vt` in Data and case files; older phones ignore both). Kept only when both cases are on the phone; at most 300 per voter key, expire after 120 days. Votes move a candidate's rank by at most ±15 points (shown score unchanged), so they bring borderline candidates into view but cannot override hard rules. When the owner discards a candidate, that also publishes their "No es" (restoring takes it back). A new "Puede ser" from another phone on a pair involving your case sends a notification |
+| Reputation | `lib/reputation.ts`, `pages/Ranking.svelte` | Ranking of author keys built only from the signed cases on this phone (no wire change, each phone sees its own). Points: 1 per full week active (first case's ULID time to last change, capped at a year), 3 per lost, 5 per found, 2 per seen, 2 per case that reached this phone through another phone (hops ≥ 2). Site imports are left out. Opened from Ajustes |
+| Contact channels | `lib/contact.ts`, `components/ChannelList.svelte` | Kept once per phone (Ajustes → Cómo contactarte), in two lists. **Public** (Instagram, misionmascota.org user, email, phone with a warning, other): each case ticks which to show, written as readable text in the signed `contact` slot (`IG @luna · MMN luna22`), so older phones and case files show it as-is. **Private**: never leave the phone (only the backup file), revealed one person at a time in a knock reply |
+| Knocks | `lib/knocks.ts`, `lib/box.ts`, `components/Knocks.svelte` | How a finder reaches an owner without a published contact. Each phone has an X25519 key (WebCrypto, `@noble/curves` loaded on demand where it is missing); its public half travels with my cases in a box record `['x',1,au,pub]` signed apart from the case (wire element 7, gallery place null if none). A knock is `['k',1,case,re,t,au,box]` signed with the sender's phone key; `box` is a sealed box (ephemeral X25519 + HKDF-SHA256 + AES-GCM) holding the sender's contact, a note, their box key and optionally their related case. `re` null goes to the case author; a reply sets `re` to the finder's key, is sealed to the finder's box key, and is only accepted from the case author. Travels in every sync like votes (Bloom `kb` in Hello/Request, `kn` in Data and case files; older phones ignore both), kept only by phones holding the open case. Caps: 20 live per sender (author replies exempt), 5 per sender, case and recipient, box ≤ 1200 B, 60 days, dropped when the case closes. Owners can block a sender key |
+| Knock relay | `lib/relay.ts`, `pages/Settings.svelte` | Optional, off by default (Ajustes → Compartir → "Avisos también por misionmascota.org"), and only while the site's `GET /api/v1/app-cases/config` says `relay: true`. When on and online, the phone hands its own knocks and replies to `POST /api/v1/app-relay/knocks` (the signed tuple's CBOR bytes and signature, base64url, as-is) and fetches, with `POST …/knocks/pull` signed by its key, replies to that key and knocks on its open cases, from a cursor. Runs at start, on reconnecting, on coming back to the foreground, every 5 minutes while open (at most once a minute in all) and right after sending a knock. What arrives goes through `applyKnocks` like a knock from a peer, so the site cannot forge or alter one; it sees what any carrying phone sees (case, sender key, time, recipient key of a reply), never the box. Knocks keep travelling phone to phone either way. Site side: `App\Services\MobileApp\KnockRelay` |
+| misionmascota.org | `lib/mm.ts` | `GET /api/v1/pets` (import), `GET /api/v1/pets/match` (online search). Public, CORS open |
+| Publish on the site | `lib/publish.ts`, `lib/linked.ts`, `components/PublishToSite.svelte` | Optional, for my lost and found cases. `POST /api/v1/app-cases` with the case (MEIDAM-AR codes), its photos, an e-mail and optionally a phone and privacy level, all signed with the phone key. The site mails a code; nothing is public until it is typed back (or the e-mail's link is opened). Then the case gets the post's address in its signed `url`, and every phone drops the imported copy of that post (`mm:<id>`). Closing the case here (reunido/desisto) closes the post, signed by the same key; offline it waits for a connection. If the site closed it first, the case page asks before closing it here. The token lives in kv `pub:<caseId>` |
+| Weekly heartbeat | `lib/heartbeat.ts`, `components/HeartbeatAsk.svelte`, `src/sw.js` (`periodicsync`) | Once a week the app asks about each of my open lost and found cases: "¿Seguís buscando?" / "¿Seguís cuidando?". Yes is a heartbeat: the case is re-signed with a new `v` and `t`, and `exp` moves to at least 30 days ahead, so it travels with every share (QR, direct link, case file, request link) to phones on any version, with no wire change. Others see when the author last gave a sign of life (`t`); a case nobody confirms stops travelling when `exp` passes. "Apareció" / "Dejé de buscar" close it as usual. Asked by notification (buttons answer it, `#/caso/<id>?latido=sigo`) from the service worker when the browser grants Periodic Background Sync (installed app, Chrome on Android), else when the app opens or comes back to the foreground; a card on Home and on the case page either way. On misionmascota.org a heartbeat is a velita (`POST /api/v1/app-cases/{token}/heartbeat`, signed; offline it waits); a velita, renewal or check-in answer on the site (`heartbeat_at` in its status, read at most daily) counts as a heartbeat here |
+| Links to the site | `lib/sitelink.ts` | Every link to misionmascota.org carries `from=app&return=<current screen>`, so the site shows "Volver a la app" back to that screen |
+| Export | `lib/meidam.ts` | MEIDAM-AR JSON document per case |
+| Case file | `lib/bundle.ts`, `src/sw.js` | One or more cases with all their photos in a self-contained `.html` file (Android's share sheet refuses unknown file types, and anyone who opens it without the app still sees the case). The signed data sits inside it and is checked on import like any case from a peer. Sent by WhatsApp, Nearby Share, AirDrop or email; opened from Compartir → Abrir archivo, or shared straight to the installed app (manifest `share_target`, caught by the service worker) |
+| Share to follow | `lib/follow.ts`, `pages/CaseView.svelte` | Sharing a case (QR or case file) can ask the receiver to follow it: "Que quien lo reciba lo siga" adds the case id to `f` in the Data message or case file (older phones ignore it). The receiving phone follows it at once (matches, notices, HD photos, kept past expiry), unless it is its own. Unsigned on purpose: following is a local flag the receiver can undo. Only ids of cases in the same payload, at most 5. The follower cannot edit, close or read knocks |
+| Request link | `lib/sync.ts` (`request`, `readRequest`), `pages/Sync.svelte` | For phones that are apart: the Bloom filter and area go in a link (`#/sync?pedido=…`, a few KB, never sent to a server). Whoever opens it gets a case file with only the cases the requester lacks, newest first, up to ~24 MB; a second request brings the rest |
+| Map | `lib/map.ts`, `components/MapBox.svelte`, `pages/MapPage.svelte` | Leaflet + OpenStreetMap tiles, loaded only when a map is open. Others' cases are drawn at their ~1 km cell (`geo.ts` `blur`), never the stored ~100 m point. The service worker keeps tiles already seen (cap 2000) so a map viewed before still draws offline; nothing is fetched ahead (OSM tile policy) |
+| Service worker | `src/sw.js` + plugin in `vite.config.ts` | Small, no Workbox. Also wakes for the weekly heartbeat question. Precache list is generated at build |
+
+### Sync flow
+
+```
+A shows QR 1: hello {Bloom, area, WebRTC offer}            → B scans it
+B shows QR 2: reply {Bloom, area, WebRTC answer}           → A scans it
+  ├─ direct connection opens (same Wi-Fi / hotspot / STUN) → both send their deltas with thumbnails and HD photos, in seconds
+  │    then, if both understand it (Hello flag g): each sends a want list of gallery photo digests it lacks,
+  │    and gets back only bytes whose digest it asked for (thumbnails for all cases; HD for own, followed and matches)
+  └─ no connection (8–14 s)                                → A shows animated QR 3 (cases for B) → B scans it
+                                                             B shows animated QR 4 (cases for A) → A scans it
+```
+
+A single case can also be shared from its page (one animated QR). The other phone reads it with "Escanear".
+
+### Safety rules
+
+- Signature checked on every received case. A changed field means it is dropped.
+- At most 20 open cases accepted per author key. At most 8 hops. Cases expire (90 days for your own, 120 for imported ones); each weekly heartbeat keeps your own going for at least 30 more days.
+- Imported misionmascota.org posts carry no signature. They are only accepted if the id and the URL agree
+  (`https://misionmascota.org/mascota/ficha/<id>`). Their photo never travels between phones: each phone shows the site's
+  own image.
+- Location is rounded to 3 decimals (~100 m). Contact is opt-in, and the form warns that it cannot be taken back.
+- STUN (public, optional, can be turned off in Ajustes) only discovers addresses. Cases never pass through any server,
+  except one the family publishes on misionmascota.org (the box on new lost and found cases starts ticked; nothing
+  goes public until the e-mailed code is typed back).
+
+## Known limits
+
+- `misionmascota.org/storage` sends no CORS header, so the app cannot keep offline copies of imported photos or compare
+  them by photo. One header fixes it: see the end of `deploy/nginx.conf`.
+- WebRTC between two phones on mobile data (CGNAT) usually fails without TURN. In that case the app falls back to QR on
+  its own, and extra photos can go as a case file instead.
+- Sharing a file straight to the app works only on Android with the app installed. On iPhone, save the file and open it
+  from Compartir → Abrir archivo.
+- iOS clears data of sites that are not installed after 7 days without use. Install the app on the home screen and
+  use the backup in Ajustes.
+
+## Forks
+
+You are welcome to fork and deploy your own version. Before you do:
+
+- Rebrand it: the license covers the code, not the Misión Mascota name or logos. See `TRADEMARKS.md`.
+- Use your own map tile server or provider (`VITE_TILE_URL`). The OSM tile policy does not allow heavy use of
+  `tile.openstreetmap.org`.
+- Point `VITE_SOURCE_URL` at your public source code (required by AGPL-3.0 §13 for a modified version).
+- Update the host names and the CSP in `deploy/nginx.conf`, and the environment URL in `.gitlab-ci.yml`.
+
+## Contributing and security
+
+See `CONTRIBUTING.md`. Report security problems privately, as described in `SECURITY.md`.
+
+## License
+
+Copyright © Misión Mascota contributors.
+
+This program is free software: you can redistribute it and/or modify it under the terms of the GNU Affero General
+Public License as published by the Free Software Foundation, either version 3 of the License, or (at your option) any
+later version. It is distributed in the hope that it will be useful, but WITHOUT ANY WARRANTY; without even the implied
+warranty of MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE. See `LICENSE` for the full text.
+
+The "Misión Mascota" name and logos are not covered by this license: see `TRADEMARKS.md`.

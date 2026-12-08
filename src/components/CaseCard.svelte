@@ -1,0 +1,153 @@
+<script lang="ts">
+  import Photo from './Photo.svelte';
+  import SexIcon from './SexIcon.svelte';
+  import { KIND_TAG, SPECIES, SIZE, COLOR_BY_HEX, STATUS } from '../lib/vocab';
+  import type { PetCase } from '../lib/types';
+  import { isChecked } from '../lib/app.svelte';
+  import { fichaId } from '../lib/linked';
+
+  let { c, score, extra, grid = false }: { c: PetCase; score?: number; extra?: string; grid?: boolean } = $props();
+
+  const when = $derived(new Date(c.date + 'T12:00').toLocaleDateString('es-AR', { day: 'numeric', month: 'short' }));
+  const mmn = $derived(fichaId(c.url));
+  const checked = $derived(!c.mine && isChecked(c.id));
+  const place = $derived([c.zone, c.city, c.state === 'Ciudad Autónoma de Buenos Aires' ? 'CABA' : c.state].filter(Boolean).slice(0, 2).join(', '));
+</script>
+
+<a class="card" class:grid class:checked href="#/caso/{encodeURIComponent(c.id)}">
+  <div class="pic"><Photo {c} /></div>
+  <div class="body">
+    <div class="top">
+      <span class="kind k{c.kind}">{KIND_TAG[c.kind]}</span>
+      {#if mmn}<span class="st mmn" title="Publicación en misionmascota.org">MMN #{mmn}</span>{/if}
+      {#if c.st !== 'A'}<span class="st">{STATUS[c.st]}</span>{/if}
+      {#if checked}<span class="chk" title="Revisado"><svg viewBox="0 0 24 24" width="12" height="12" aria-hidden="true"><path d="M5 12.5l4.5 4.5L19 7.5" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round" /></svg>Revisado</span>{/if}
+      {#if score != null}<span class="score">{score}%</span>{/if}
+    </div>
+    <strong><SexIcon sex={c.sex} />{c.name || SPECIES[c.sp]}{c.size ? ` · ${SIZE[c.size]}` : ''}</strong>
+    <div class="meta">
+      <span class="dots">
+        {#each c.colors as hex}<i style:background={hex} title={COLOR_BY_HEX.get(hex)?.name}></i>{/each}
+      </span>
+      {when}{place ? ` · ${place}` : ''}
+    </div>
+    {#if extra}<div class="extra">{extra}</div>{/if}
+  </div>
+</a>
+
+<style>
+  .card {
+    display: grid;
+    grid-template-columns: 72px 1fr;
+    gap: 0.75rem;
+    padding: 0.6rem;
+    border-radius: 14px;
+    background: var(--card);
+    color: inherit;
+    text-decoration: none;
+    border: 1px solid var(--line);
+    content-visibility: auto;
+    contain-intrinsic-size: auto 92px;
+  }
+  /* Already looked at: faded and greyed, so the eye skips it but it stays findable. */
+  .card.checked {
+    background: color-mix(in srgb, var(--card) 55%, var(--bg));
+  }
+  .card.checked > * {
+    filter: saturate(0.15);
+    opacity: 0.55;
+  }
+  .chk {
+    display: inline-flex;
+    align-items: center;
+    gap: 0.2rem;
+    font-size: 0.72rem;
+    padding: 0.05rem 0.4rem;
+    border-radius: 99px;
+    background: var(--soft);
+    color: var(--text);
+  }
+  .card:active {
+    background: var(--soft);
+  }
+  .pic {
+    width: 72px;
+  }
+  .body {
+    min-width: 0;
+    display: flex;
+    flex-direction: column;
+    gap: 0.2rem;
+    justify-content: center;
+  }
+  .top {
+    display: flex;
+    gap: 0.35rem;
+    align-items: center;
+  }
+  strong {
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+  .meta,
+  .extra {
+    font-size: 0.85rem;
+    color: var(--muted);
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+  .extra {
+    color: var(--text);
+  }
+  .dots {
+    display: inline-flex;
+    gap: 2px;
+    vertical-align: -1px;
+    margin-right: 0.3rem;
+  }
+  .dots i {
+    width: 11px;
+    height: 11px;
+    border-radius: 50%;
+    border: 1px solid rgb(0 0 0 / 0.25);
+  }
+  .score {
+    margin-left: auto;
+    font-weight: 700;
+    color: var(--accent);
+  }
+  /* Photo view: picture on top, full width of the tile. */
+  .grid {
+    grid-template-columns: 1fr;
+    gap: 0;
+    padding: 0;
+    overflow: hidden;
+    contain-intrinsic-size: auto 280px;
+  }
+  .grid .pic {
+    width: 100%;
+  }
+  .grid .pic :global(img),
+  .grid .pic :global(.none) {
+    border-radius: 0;
+  }
+  .grid .body {
+    padding: 0.5rem 0.6rem 0.6rem;
+    justify-content: flex-start;
+  }
+  .grid .extra {
+    white-space: normal;
+    display: -webkit-box;
+    -webkit-line-clamp: 2;
+    line-clamp: 2;
+    -webkit-box-orient: vertical;
+  }
+  .st {
+    font-size: 0.72rem;
+    padding: 0.05rem 0.4rem;
+    border-radius: 99px;
+    background: var(--soft);
+  }
+</style>

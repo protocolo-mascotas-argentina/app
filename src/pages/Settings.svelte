@@ -1,0 +1,348 @@
+<script lang="ts">
+  import { siteLink } from '../lib/sitelink';
+  import { onMount } from 'svelte';
+  import ChannelList from '../components/ChannelList.svelte';
+  import MapBox from '../components/MapBox.svelte';
+  import { app, caseById, checkedCount, setChannels, setImportPreset, toast, uncheckAll, updateSettings } from '../lib/app.svelte';
+  import { here } from '../lib/geo';
+  import { importMM, type ImportProgress } from '../lib/mm';
+  import { interestOf, type ImportPreset } from '../lib/settings';
+  import type { Theme } from '../lib/theme';
+  import { exportBackup, importBackup } from '../lib/backup';
+  import { KIND, PROVINCES, SPECIES } from '../lib/vocab';
+  import { db, changed } from '../lib/db';
+  import { versionLabel } from '../lib/version';
+  import { DONATE_URL, SOURCE_URL } from '../lib/config';
+  import { siteConfig } from '../lib/publish';
+  import { blockedInfo, blockedKeys, unblockSender, type BlockedInfo } from '../lib/knocks';
+
+  let area = $state({ ...app.settings.area });
+  let importing = $state<ImportProgress | null>(null);
+  let abort: AbortController | null = null;
+  let usage = $state('');
+
+  // Whether the site carries knocks now; asked only once the relay is on.
+  let relayStatus = $state<'' | 'on' | 'off'>('');
+  $effect(() => {
+    if (app.settings.relay && app.online) void siteConfig().then((c) => (relayStatus = c ? (c.relay ? 'on' : 'off') : ''));
+  });
+
+  let blocked = $state<{ pk: string; info?: BlockedInfo }[]>([]);
+
+  /** Newest first; keys blocked before the info was kept go last. */
+  async function loadBlocked() {
+    const info = await blockedInfo();
+    blocked = (await blockedKeys()).map((pk) => ({ pk, info: info[pk] })).sort((a, b) => (b.info?.t ?? 0) - (a.info?.t ?? 0));
+  }
+
+  async function unblock(pk: string) {
+    await unblockSender(pk);
+    await loadBlocked();
+    toast('Desbloqueado: sus avisos vuelven a llegar y viajar');
+  }
+
+  onMount(async () => {
+    await loadBlocked();
+    const est = await navigator.storage?.estimate?.();
+    if (est?.usage != null) usage = `${(est.usage / 1048576).toFixed(1)} MB usados`;
+  });
+
+  /** Turning HD off also frees the space used by other people's HD photos. */
+  async function setHd(on: boolean) {
+    await updateSettings({ hdPhotos: on });
+    if (on) return;
+    const d = await db();
+    let n = 0;
+    for (const c of await d.getAll('cases')) {
+      if (c.hd && !c.mine) {
+        await d.put('cases', { ...c, hd: null });
+        n++;
+      }
+    }
+    if (n) {
+      changed();
+      toast(`Liberadas ${n} fotos en alta calidad`);
+    }
+  }
+
+  async function saveArea() {
+    await updateSettings({ area: { ...area } });
+    toast('Zona guardada');
+  }
+
+  async function useHere() {
+    try {
+      const p = await here();
+      area = { ...area, mode: 'radius', lat: p.lat, lng: p.lng };
+      await saveArea();
+    } catch (e) {
+      toast((e as Error).message);
+    }
+  }
+
+  async function runImport() {
+    abort = new AbortController();
+    importing = { page: 0, pages: 1, added: 0, updated: 0 };
+    try {
+      const r = await importMM({ days: app.settings.importDays, interest: interestOf(app.settings) }, (p) => (importing = p), abort.signal);
+      await updateSettings({ lastImport: Date.now() });
+      toast(`Importados: ${r.added} nuevos, ${r.updated} actualizados`);
+    } catch (e) {
+      if ((e as Error).name !== 'AbortError') toast((e as Error).message, 5000);
+    } finally {
+      importing = null;
+      abort = null;
+    }
+  }
+
+  async function clearChecked() {
+    const n = checkedCount();
+    const undo = await uncheckAll();
+    toast(`Desmarcados ${n} caso${n === 1 ? '' : 's'}`, 6000, { label: 'Deshacer', run: () => void undo() });
+  }
+
+  async function backup() {
+    const blob = await exportBackup();
+    const a = Object.assign(document.createElement('a'), {
+      href: URL.createObjectURL(blob),
+      download: `misionmascota-respaldo-${new Date().toISOString().slice(0, 10)}.mmbak`,
+    });
+    a.click();
+    setTimeout(() => URL.revokeObjectURL(a.href), 1000);
+  }
+
+  async function restore(e: Event) {
+    const file = (e.target as HTMLInputElement).files?.[0];
+    if (!file) return;
+    try {
+      const r = await importBackup(file);
+      toast(`Restaurados ${r.cases} casos${r.identity ? ' y tu identidad' : ''}`);
+    } catch (err) {
+      toast((err as Error).message, 5000);
+    }
+  }
+
+  const lastImport = $derived(app.settings.lastImport ? new Date(app.settings.lastImport).toLocaleString('es-AR', { dateStyle: 'short', timeStyle: 'short' }) : 'nunca');
+</script>
+
+<header class="bar"><h1>Ajustes</h1></header>
+
+<section class="box">
+  <h2>Apariencia</h2>
+  <div class="seg">
+    {#each [['system', 'Sistema'], ['light', 'Claro'], ['dark', 'Oscuro']] as [v, label]}
+      <label class:on={app.settings.theme === v}><input type="radio" name="theme" value={v} checked={app.settings.theme === v} onchange={() => updateSettings({ theme: v as Theme })} />{label}</label>
+    {/each}
+  </div>
+</section>
+
+<section class="box">
+  <h2>Casos revisados</h2>
+  <p class="help">En la lista, deslizá un caso a la derecha para marcarlo como revisado: se ve más apagado y te lo salteás. Deslizalo otra vez para desmarcarlo.</p>
+  <button class="btn" onclick={clearChecked} disabled={!checkedCount()}>{checkedCount() ? `Desmarcar todos (${checkedCount()})` : 'Ningún caso revisado'}</button>
+</section>
+
+<section class="box">
+  <h2>Mi zona</h2>
+  <p class="help">Al compartir, otros teléfonos te pasan solo casos de tu zona. También limita lo que importás.</p>
+  <div class="seg">
+    <label class:on={area.mode === 'all'}><input type="radio" bind:group={area.mode} value="all" onchange={saveArea} />Todo el país</label>
+    <label class:on={area.mode === 'province'}><input type="radio" bind:group={area.mode} value="province" onchange={saveArea} />Provincia</label>
+    <label class:on={area.mode === 'radius'}><input type="radio" bind:group={area.mode} value="radius" onchange={saveArea} />Cerca mío</label>
+  </div>
+  {#if area.mode === 'province'}
+    <select bind:value={area.state} onchange={saveArea} aria-label="Provincia">
+      <option value={undefined}>Elegí…</option>
+      {#each PROVINCES as p}<option value={p}>{p}</option>{/each}
+    </select>
+  {:else if area.mode === 'radius'}
+    <button class="btn" onclick={useHere}>{area.lat != null ? 'Actualizar mi ubicación' : 'Usar mi ubicación'}</button>
+    <label>Radio: {area.r} km <input type="range" min="5" max="300" step="5" bind:value={area.r} onchange={saveArea} /></label>
+    <MapBox
+      pick={area.lat != null && area.lng != null ? { lat: area.lat, lng: area.lng } : null}
+      ring={area.r * 1000}
+      onpick={(p) => { area = { ...area, lat: p.lat, lng: p.lng }; void saveArea(); }}
+      height="260px"
+      label="Mi zona en el mapa"
+    />
+    <p class="help">{area.lat != null ? 'Revisá que el círculo cubra tu zona. Tocá el mapa para mover el centro.' : 'Usá tu ubicación o tocá el mapa para marcar el centro de tu zona.'}</p>
+  {/if}
+</section>
+
+<section class="box" id="contacto">
+  <h2>Cómo contactarte</h2>
+  <h3 class="ch-head"><svg viewBox="0 0 24 24" width="18" height="18" aria-hidden="true"><g fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="9"/><path d="M3 12h18M12 3a14 14 0 0 1 0 18M12 3a14 14 0 0 0 0 18"/></g></svg>Públicos</h3>
+  <p class="help">Viajan con tus casos a todos los teléfonos que los reciban, y no se pueden borrar de ellos. Usá datos que no te moleste mostrar: tu Instagram, tu usuario de misionmascota.org, un email que no te importe compartir. En cada caso elegís cuáles mostrar.</p>
+  <ChannelList list={app.channels.pub} open onchange={(pub) => setChannels({ ...app.channels, pub })} />
+  <h3 class="ch-head"><svg viewBox="0 0 24 24" width="18" height="18" aria-hidden="true"><g fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="5" y="11" width="14" height="10" rx="2"/><path d="M8 11V7a4 4 0 0 1 8 0v4"/></g></svg>Privados</h3>
+  <p class="help">Quedan solo en este teléfono y nunca viajan con tus casos. Quien crea tener a tu mascota te manda un aviso por la app; vos elegís a quién mostrarle cuál.</p>
+  <ChannelList list={app.channels.priv} open={false} onchange={(priv) => setChannels({ ...app.channels, priv })} />
+</section>
+
+{#if blocked.length}
+<section class="box">
+  <h2>Personas bloqueadas</h2>
+  <p class="help">No ves ni pasás sus avisos. Al desbloquear, sus avisos nuevos vuelven a llegar; los que se borraron al bloquear vuelven solo si otro teléfono o el sitio los manda de nuevo.</p>
+  <ul class="blocked">
+    {#each blocked as { pk, info } (pk)}
+      {@const bc = info?.c ? caseById(info.c) : undefined}
+      <li>
+        <span>Persona <code>{pk.slice(0, 6)}</code>
+          {#if info}<small>Bloqueada el {new Date(info.t).toLocaleDateString('es-AR', { dateStyle: 'short' })}{#if info.c} · en {#if bc}<a href="#/caso/{encodeURIComponent(bc.id)}">{SPECIES[bc.sp]} {KIND[bc.kind].toLowerCase()}{bc.name ? ` · ${bc.name}` : ''}</a>{:else}un caso que ya no está en este teléfono{/if}{/if}</small>{/if}
+        </span>
+        <button class="btn small" onclick={() => unblock(pk)}>Desbloquear</button>
+      </li>
+    {/each}
+  </ul>
+</section>
+{/if}
+
+<section class="box">
+  <h2>misionmascota.org</h2>
+  <p class="help">Trae los casos públicos de tu zona de los últimos {app.settings.importDays} días. Después funcionan sin conexión y viajan a otros teléfonos cuando compartís. Última importación: {lastImport}.</p>
+  <label>Importación automática
+    <select value={app.settings.autoImport} onchange={async (e) => { await setImportPreset((e.target as HTMLSelectElement).value as ImportPreset); area = { ...app.settings.area }; }}>
+      <option value="off">Apagada</option>
+      <option value="small">Pequeña · 30 km, último mes, cada día</option>
+      <option value="big">Grande · todo el país, 4 meses, cada 3 días</option>
+    </select>
+  </label>
+  <label>Días hacia atrás
+    <select value={app.settings.importDays} onchange={(e) => updateSettings({ importDays: +(e.target as HTMLSelectElement).value })}>
+      {#each [15, 30, 60, 120] as d}<option value={d}>{d}</option>{/each}
+    </select>
+  </label>
+  {#if importing}
+    <p>Página {importing.page}/{importing.pages} · {importing.added} nuevos · {importing.updated} actualizados</p>
+    <button class="btn" onclick={() => abort?.abort()}>Detener</button>
+  {:else}
+    <button class="btn primary" onclick={runImport} disabled={!app.online}>{app.online ? 'Importar casos' : 'Necesita conexión'}</button>
+  {/if}
+</section>
+
+<section class="box">
+  <h2>Comparaciones</h2>
+  <label>Mostrar desde: {app.settings.minScore}%
+    <input type="range" min="50" max="100" value={app.settings.minScore} onchange={(e) => updateSettings({ minScore: +(e.target as HTMLInputElement).value })} />
+  </label>
+  <p class="help">Las comparaciones con menos parecido no se muestran ni avisan. Bajalo para ver más candidatos; subilo para ver solo los más parecidos.</p>
+</section>
+
+<section class="box">
+  <h2>Compartir</h2>
+  <label class="check"><input type="checkbox" checked={app.settings.stun} onchange={(e) => updateSettings({ stun: (e.target as HTMLInputElement).checked })} />
+    <span>Conexión directa entre redes distintas<small>Usa un servidor público (STUN) solo para descubrir la dirección. Los casos nunca pasan por él.</small></span></label>
+  <label class="check"><input type="checkbox" checked={app.settings.hdPhotos} onchange={(e) => setHd((e.target as HTMLInputElement).checked)} />
+    <span>Fotos en alta calidad<small>Se reciben solo con conexión directa. Ocupan más lugar: desactivalo para liberar espacio (tus casos conservan las suyas).</small></span></label>
+  <label class="check"><input type="checkbox" checked={app.settings.qrPhotos} onchange={(e) => updateSettings({ qrPhotos: (e.target as HTMLInputElement).checked })} />
+    <span>Fotos chicas también por código QR<small>Más lento. Con conexión directa las fotos siempre viajan.</small></span></label>
+  <label class="check"><input type="checkbox" checked={app.settings.relay} onchange={(e) => updateSettings({ relay: (e.target as HTMLInputElement).checked })} />
+    <span>Avisos también por misionmascota.org<small>Tus avisos y respuestas pasan por el sitio, y la app busca ahí los tuyos cuando hay conexión: llegan aunque los teléfonos nunca se crucen. Van cifrados: el sitio no puede leer el mensaje ni el contacto, solo ve a qué caso y de qué teléfono. Apagado, viajan solo de teléfono a teléfono.</small></span></label>
+  {#if app.settings.relay && relayStatus === 'off'}<p class="help">misionmascota.org no está llevando avisos ahora: siguen viajando de teléfono a teléfono.</p>{/if}
+  <label>Velocidad del código animado: {app.settings.fps} cuadros/s
+    <input type="range" min="2" max="12" value={app.settings.fps} onchange={(e) => updateSettings({ fps: +(e.target as HTMLInputElement).value })} />
+  </label>
+  <p class="help">Si el otro teléfono no llega a leerlo, bajá la velocidad.</p>
+</section>
+
+<section class="box">
+  <h2>Respaldo</h2>
+  <p class="help">Guarda tus casos y tu identidad en un archivo, para pasarlos a otro teléfono. El archivo permite editar tus casos: guardalo en un lugar seguro.</p>
+  <div class="row">
+    <button class="btn" onclick={backup}>Descargar respaldo</button>
+    <label class="btn file">Restaurar<input type="file" accept=".mmbak,application/octet-stream" onchange={restore} /></label>
+  </div>
+</section>
+
+{#if DONATE_URL}
+<section class="box">
+  <h2>¿Te sirve la app?</h2>
+  <p class="help">Si Misión Mascota te ayudó o te gusta, podés invitarnos un cafecito para mantenerla funcionando. Ahí también podés dejarnos un mensaje con tus comentarios o sugerencias.</p>
+  <a class="btn primary" href={DONATE_URL} target="_blank" rel="noopener">☕ Invitanos un cafecito</a>
+</section>
+{/if}
+
+<section class="box">
+  <h2>Este teléfono</h2>
+  <p class="help">{app.cases.length} casos guardados{usage ? ` · ${usage}` : ''}.</p>
+  <p class="help">Tu identidad: <code>{app.pk.slice(0, 12)}…</code> Firma tus casos para que nadie más pueda cambiarlos.</p>
+  {#if app.update}
+    <button class="btn primary" onclick={app.update}>Actualizar a la nueva versión</button>
+  {/if}
+  <div class="row">
+    <a class="btn small" href="#/intro">Ver cómo funciona</a>
+    <a class="btn small" href="#/ranking">Ranking de reputación</a>
+  </div>
+  <p class="help">Versión {versionLabel} · Datos en formato abierto <a href={siteLink('https://misionmascota.org/desarrolladores/estandar')} target="_blank" rel="noopener">MEIDAM-AR</a>.
+    Software libre (<a href={SOURCE_URL} target="_blank" rel="noopener">código fuente</a>, licencia AGPL-3.0).</p>
+</section>
+
+<style>
+  .blocked {
+    list-style: none;
+    margin: 0;
+    padding: 0;
+    display: grid;
+    gap: 0.4rem;
+  }
+  .blocked li span {
+    display: grid;
+    gap: 0.1rem;
+  }
+  .blocked li small {
+    color: var(--muted);
+  }
+  .blocked li {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 0.6rem;
+  }
+  .ch-head {
+    display: flex;
+    align-items: center;
+    gap: 0.4rem;
+  }
+  .box {
+    padding: 0.9rem;
+    border-radius: 14px;
+    background: var(--card);
+    border: 1px solid var(--line);
+    margin-bottom: 0.9rem;
+    display: grid;
+    gap: 0.7rem;
+  }
+  .box h2,
+  .box h3 {
+    margin: 0;
+  }
+  .box h3 {
+    font-size: 1rem;
+  }
+  .box .help {
+    margin: 0;
+  }
+  .check {
+    display: flex;
+    gap: 0.6rem;
+    align-items: flex-start;
+  }
+  .check input {
+    margin-top: 0.25rem;
+    width: 1.2rem;
+    height: 1.2rem;
+  }
+  .check small {
+    display: block;
+    color: var(--muted);
+  }
+  .file {
+    position: relative;
+    overflow: hidden;
+  }
+  .file input {
+    position: absolute;
+    inset: 0;
+    opacity: 0;
+  }
+</style>
