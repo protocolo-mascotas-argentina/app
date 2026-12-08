@@ -3,7 +3,7 @@
   "private": true,
   "version": "0.1.0",
   "license": "AGPL-3.0-or-later",
-  "repository": "https://gitlab.com/misionmascota/app",
+  "repository": "https://github.com/protocolo-mascotas-argentina/app",
   "type": "module",
   "scripts": {
     "dev": "vite --host",

@@ -27,4 +27,4 @@ People who lose a pet are easy targets for scams, so they must be able to tell t
 3. Set `VITE_SOURCE_URL` to your own public repository (AGPL-3.0 §13 requires it for a modified version used over a
    network), and set `VITE_DONATE_URL` to your own link or leave it empty. See `.env.example`.
 
-Questions or permission requests: open an issue at https://gitlab.com/misionmascota/app/-/issues.
+Questions or permission requests: open an issue at https://github.com/protocolo-mascotas-argentina/app/issues.

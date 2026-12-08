@@ -12,4 +12,4 @@ export const TILE_URL = env.VITE_TILE_URL || 'https://tile.openstreetmap.org/{z}
 export const DONATE_URL = env.VITE_DONATE_URL ?? 'https://cafecito.app/misionmascota';
 
 /** Where this build's source code is published (AGPL-3.0 §13). A modified build must point to its own. */
-export const SOURCE_URL = env.VITE_SOURCE_URL || 'https://gitlab.com/misionmascota/app';
+export const SOURCE_URL = env.VITE_SOURCE_URL || 'https://github.com/protocolo-mascotas-argentina/app';

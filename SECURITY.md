@@ -2,12 +2,12 @@
 
 ## Reporting a problem
 
-**Do not open a public issue for a security problem.** Open a **confidential issue** instead:
-https://gitlab.com/misionmascota/app/-/issues/new (tick "This issue is confidential"). Only project maintainers can
-see it.
+**Do not open a public issue for a security problem.** Report it privately instead:
+https://github.com/protocolo-mascotas-argentina/app/security/advisories/new (Security → Report a vulnerability). Only project maintainers can see
+it.
 
 Please include what an attacker can do, the steps to reproduce it, and the version (Ajustes → Este teléfono).
-Reports get a reply within 7 days. Once a fix is out, the issue is made public and you are credited unless you prefer
+Reports get a reply within 7 days. Once a fix is out, the advisory is published and you are credited unless you prefer
 not to be.
 
 ## In scope
