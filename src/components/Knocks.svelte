@@ -2,7 +2,8 @@
   import { siteLink } from '../lib/sitelink';
   import { app, caseById, relay, toast } from '../lib/app.svelte';
   import { CHANNEL_TYPES, MAX_CONTACT, format, href, parse, serialize, type Channel } from '../lib/contact';
-  import { blockSender, makeKnock, markKnocksSeen, sendKnock, MAX_KNOCKS_PER_TARGET, MAX_NOTE, type Knock } from '../lib/knocks';
+  import { blockAuthor } from '../lib/provenance';
+  import { makeKnock, markKnocksSeen, sendKnock, MAX_KNOCKS_PER_TARGET, MAX_NOTE, type Knock } from '../lib/knocks';
   import { MM_AUTHOR } from '../lib/wire';
   import { KIND, SPECIES } from '../lib/vocab';
   import type { PetCase } from '../lib/types';
@@ -76,8 +77,8 @@
   }
 
   async function block(who: string) {
-    await blockSender(who, c.id);
-    toast('Bloqueado: no vas a ver ni pasar más avisos de esa persona');
+    await blockAuthor(who, c.id);
+    toast('Bloqueado: no vas a ver ni pasar más avisos, casos ni votos de esa persona');
   }
 </script>
 

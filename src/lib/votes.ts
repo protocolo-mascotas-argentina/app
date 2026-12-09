@@ -1,5 +1,5 @@
 import { cborEncode } from './codec';
-import { changed, db } from './db';
+import { changed, db, kvGet } from './db';
 import { bloomHas, makeBloom, type BloomData } from './bloom';
 import { own } from './bytes';
 import { identity, sign, verify } from './identity';
@@ -124,10 +124,11 @@ export async function applyVotes(wires: unknown, myPk = ''): Promise<VoteResult>
   const res: VoteResult = { added: 0, rejected: 0 };
   if (!Array.isArray(wires) || !wires.length) return res;
   const checked: Vote[] = [];
+  const blocked = new Set(await kvGet<string[]>('blocked', [])); // provenance.ts blockAuthor
   for (const w of wires.slice(0, 5000)) {
     const v = await fromVoteWire(w);
     // My own votes come back from peers: the copy on this phone is the truth.
-    if (v && v.au !== myPk) checked.push(v);
+    if (v && v.au !== myPk && !blocked.has(v.au)) checked.push(v);
     else res.rejected++;
   }
   const d = await db();

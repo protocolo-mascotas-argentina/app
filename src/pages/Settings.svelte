@@ -12,11 +12,13 @@
   import { exportBackup, importBackup } from '../lib/backup';
   import { loadTrack } from '../lib/track';
   import { KIND, PROVINCES, SPECIES } from '../lib/vocab';
-  import { db, changed } from '../lib/db';
+  import { db, changed, onChange } from '../lib/db';
   import { versionLabel } from '../lib/version';
   import { DONATE_URL, SOURCE_URL } from '../lib/config';
   import { siteConfig } from '../lib/publish';
   import { blockedInfo, blockedKeys, unblockSender, type BlockedInfo } from '../lib/knocks';
+  import { loadSessions, pruneSessions, summarize, type Session } from '../lib/provenance';
+  import SyncSummary from '../components/SyncSummary.svelte';
 
   let area = $state({ ...app.settings.area });
   let importing = $state<ImportProgress | null>(null);
@@ -37,6 +39,11 @@
 
   let blocked = $state<{ pk: string; info?: BlockedInfo }[]>([]);
 
+  // Recent exchanges that brought cases, to undo later (provenance.ts). Only those with cases still here.
+  let sessions = $state<Session[]>([]);
+  const liveSessions = $derived(sessions.filter((x) => summarize(x, app.cases, app.pk).length));
+  const when = (t: number) => new Date(t).toLocaleString('es-AR', { dateStyle: 'short', timeStyle: 'short' });
+
   /** Newest first; keys blocked before the info was kept go last. */
   async function loadBlocked() {
     const info = await blockedInfo();
@@ -46,11 +53,15 @@
   async function unblock(pk: string) {
     await unblockSender(pk);
     await loadBlocked();
-    toast('Desbloqueado: sus avisos vuelven a llegar y viajar');
+    toast('Desbloqueado: sus casos, votos y avisos nuevos vuelven a llegar');
   }
+
+  // Blocking from a summary below or from a case changes the list too.
+  onMount(() => onChange(() => void loadBlocked()));
 
   onMount(async () => {
     await loadBlocked();
+    sessions = pruneSessions(await loadSessions());
     const est = await navigator.storage?.estimate?.();
     if (est?.usage != null) usage = `${(est.usage / 1048576).toFixed(1)} MB usados`;
   });
@@ -235,10 +246,23 @@
   <ChannelList list={app.channels.priv} open={false} onchange={(priv) => setChannels({ ...app.channels, priv })} />
 </section>
 
+{#if liveSessions.length}
+<section class="box" id="recibidos">
+  <h2>Casos recibidos</h2>
+  <p class="help">Lo que te llegó en los últimos 30 días, por intercambio. Si algo no corresponde, deshacelo o bloqueá a quien lo publicó.</p>
+  {#each liveSessions as x (x.s)}
+    <details>
+      <summary>{when(x.t)} · {x.how || 'intercambio'}{x.p ? ` · teléfono ${x.p.slice(0, 6)}` : ''}</summary>
+      <SyncSummary session={x} compact />
+    </details>
+  {/each}
+</section>
+{/if}
+
 {#if blocked.length}
 <section class="box">
   <h2>Personas bloqueadas</h2>
-  <p class="help">No ves ni pasás sus avisos. Al desbloquear, sus avisos nuevos vuelven a llegar; los que se borraron al bloquear vuelven solo si otro teléfono o el sitio los manda de nuevo.</p>
+  <p class="help">No ves ni pasás sus casos, votos ni avisos. Al desbloquear vuelven a llegar; lo que se borró al bloquear vuelve solo si otro teléfono o el sitio lo manda de nuevo.</p>
   <ul class="blocked">
     {#each blocked as { pk, info } (pk)}
       {@const bc = info?.c ? caseById(info.c) : undefined}

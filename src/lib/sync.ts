@@ -9,7 +9,9 @@ import { fromWire, haveKey, peerHas, sameBytes, MAX_HOPS, MAX_OPEN_PER_AUTHOR, M
 import type { CompactSdp } from './rtc';
 import type { Interest, PetCase } from './types';
 import { toVoteWire, voteBloom, voteDelta, type Vote, type VoteWire } from './votes';
-import { knockBloom, knockDelta, toKnockWire, type Knock, type KnockWire } from './knocks';
+import { blockedKeys, knockBloom, knockDelta, toKnockWire, type Knock, type KnockWire } from './knocks';
+import { droppedKeys, loadDropped } from './provenance';
+import type { Via } from './types';
 
 /** First QR (A → B) and reply QR (B → A). */
 export interface Hello {
@@ -23,6 +25,8 @@ export interface Hello {
   g?: 1; // understands gallery records and the photo round on a direct connection
   vb?: BloomData; // votes this phone holds; missing means it does not understand votes
   kb?: BloomData; // knocks this phone holds; missing means it does not understand knocks
+  n?: Uint8Array; // random nonce the other side signs to prove its key (provenance.ts); missing on older phones
+  ps?: Uint8Array; // reply only: B's proof over A's nonce
 }
 /** Cases (any direction, also a single shared case). */
 export interface Data {
@@ -32,6 +36,7 @@ export interface Data {
   vt?: VoteWire[]; // community votes on pairs; older phones ignore them
   kn?: KnockWire[]; // knocks to case owners and their replies; older phones ignore them
   f?: string[]; // case ids the sender asks the receiver to follow (follow.ts); older phones ignore it
+  ps?: Uint8Array; // from A in a live sync: A's proof over B's nonce (provenance.ts)
 }
 /** Direct connection, second round: photo digests this phone lacks. */
 export interface Want {
@@ -67,16 +72,20 @@ export async function hello(
   t: 'h' | 'r',
   interest: Interest | null,
   rtc: CompactSdp | null,
-  opts: { hd?: boolean } = {},
+  opts: { hd?: boolean; n?: Uint8Array; ps?: Uint8Array } = {},
 ): Promise<Hello> {
   const cases = await allCases();
-  const h: Hello = { t, v: 1, pk: (await identity()).pk, i: interest, b: makeBloom(cases.map(haveKey)), r: rtc, g: 1, vb: await voteBloom(), kb: await knockBloom() };
+  // Cases this phone undid go in the filter too, so peers stop offering them.
+  const have = [...cases.map(haveKey), ...droppedKeys(await loadDropped())];
+  const h: Hello = { t, v: 1, pk: (await identity()).pk, i: interest, b: makeBloom(have), r: rtc, g: 1, vb: await voteBloom(), kb: await knockBloom() };
   if (opts.hd === false) h.nh = 1;
+  if (opts.n) h.n = opts.n;
+  if (opts.ps) h.ps = opts.ps;
   return h;
 }
 
 export async function request(interest: Interest | null, opts: { hd?: boolean } = {}): Promise<Request> {
-  const { t: _t, r: _r, ...rest } = await hello('h', interest, null, opts);
+  const { t: _t, r: _r, n: _n, ps: _ps, ...rest } = await hello('h', interest, null, opts);
   return { t: 'p', ...rest };
 }
 
@@ -147,29 +156,31 @@ export function knocksFor(peer: { kb?: BloomData; i: Interest | null }, limit?: 
   return knockDelta(peer.kb, (c) => relevant(c, peer.i), limit);
 }
 
-export function dataMsg(cases: PetCase[], send: Send, votes: Vote[] = [], knocks: Knock[] = []): Data {
+export function dataMsg(cases: PetCase[], send: Send, votes: Vote[] = [], knocks: Knock[] = [], ps?: Uint8Array): Data {
   const m: Data = { t: 'd', v: 1, c: cases.map((c) => toWire(c, { photo: send.photos, hd: send.hd })) };
   if (votes.length) m.vt = votes.map(toVoteWire);
   if (knocks.length) m.kn = knocks.map(toKnockWire);
+  if (ps) m.ps = ps;
   return m;
 }
 
 /** Packs cases for the data channel, ~256 KB per message (the channel splits big messages itself). */
-export async function packBatches(cases: PetCase[], send: Send, maxBytes = 256 * 1024, votes: Vote[] = [], knocks: Knock[] = []): Promise<Uint8Array[]> {
+export async function packBatches(cases: PetCase[], send: Send, maxBytes = 256 * 1024, votes: Vote[] = [], knocks: Knock[] = [], ps?: Uint8Array): Promise<Uint8Array[]> {
   const out: Uint8Array[] = [];
   let batch: PetCase[] = [];
   let size = 0;
   for (const c of cases) {
     const s = 300 + (send.photos ? (c.photo?.length ?? 0) : 0) + (send.hd ? (c.hd?.length ?? 0) : 0);
     if (batch.length && size + s > maxBytes) {
-      out.push(await pack(dataMsg(batch, send)));
+      out.push(await pack(dataMsg(batch, send, [], [], ps)));
       batch = [];
       size = 0;
     }
     batch.push(c);
     size += s;
   }
-  if (batch.length) out.push(await pack(dataMsg(batch, send)));
+  // Even with no cases to send, the proof goes in a first message, so the peer knows who this is.
+  if (batch.length || ps) out.push(await pack(dataMsg(batch, send, [], [], ps)));
   // Votes go last, so the receiver already holds the cases they are about.
   for (let i = 0; i < votes.length; i += 1000) out.push(await pack(dataMsg([], send, votes.slice(i, i + 1000))));
   for (let i = 0; i < knocks.length; i += 200) out.push(await pack(dataMsg([], send, [], knocks.slice(i, i + 200))));
@@ -179,18 +190,28 @@ export async function packBatches(cases: PetCase[], send: Send, maxBytes = 256 *
 export interface ApplyResult {
   added: number;
   updated: number;
-  rejected: number;
-  ids: string[];
+  rejected: number; // bad data or signature
+  skipped: number; // from a key I blocked, or a case I undid
+  ids: string[]; // added and updated
+  fresh: string[]; // added only: these got via
 }
 
-/** Checks and merges incoming cases. The author's highest version wins; local flags are kept. */
-export async function applyIncoming(wires: unknown[], myPk?: string, opts: { hd?: boolean } = {}): Promise<ApplyResult> {
-  const res: ApplyResult = { added: 0, updated: 0, rejected: 0, ids: [] };
+/**
+ * Checks and merges incoming cases. The author's highest version wins; local flags are kept.
+ * via marks the cases that reach this phone for the first time (provenance.ts). Cases from blocked keys and cases
+ * I undid are skipped.
+ */
+export async function applyIncoming(wires: unknown[], myPk?: string, opts: { hd?: boolean; via?: Via } = {}): Promise<ApplyResult> {
+  const res: ApplyResult = { added: 0, updated: 0, rejected: 0, skipped: 0, ids: [], fresh: [] };
+  const blocked = new Set(await blockedKeys());
+  const dropped = await loadDropped();
+  const now = Date.now();
   const checked: PetCase[] = [];
   for (const w of wires) {
     const c = await fromWire(w);
-    if (c && c.hops <= MAX_HOPS) checked.push(opts.hd === false ? { ...c, hd: null } : c);
-    else res.rejected++;
+    if (!c || c.hops > MAX_HOPS) res.rejected++;
+    else if (blocked.has(c.au) || (dropped[c.id] && dropped[c.id].exp > now)) res.skipped++;
+    else checked.push(opts.hd === false ? { ...c, hd: null } : c);
   }
   const d = await db();
   const tx = d.transaction('cases', 'readwrite');
@@ -209,16 +230,17 @@ export async function applyIncoming(wires: unknown[], myPk?: string, opts: { hd?
         }
         openBy.set(c.au, n + 1);
       }
-      await store.put(c);
+      await store.put(opts.via ? { ...c, via: opts.via } : c);
       res.added++;
       res.ids.push(c.id);
+      res.fresh.push(c.id);
       continue;
     }
     if (e.au !== c.au || (e.mine && c.au !== myPk)) {
       res.rejected++;
       continue;
     }
-    const keep = { mine: e.mine, watch: e.watch, src: e.src, hops: Math.min(e.hops, c.hops) };
+    const keep = { mine: e.mine, watch: e.watch, src: e.src, hops: Math.min(e.hops, c.hops), ...(e.via ? { via: e.via } : {}) };
     if (c.v > e.v) {
       // A newer version sent without its photos keeps the old ones only if the signed digests still match.
       const mm = c.au === MM_AUTHOR;

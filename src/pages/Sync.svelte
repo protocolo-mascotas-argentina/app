@@ -14,6 +14,9 @@
   import { applyVotes, type Vote } from '../lib/votes';
   import { applyKnocks, notifyKnocks, type Knock } from '../lib/knocks';
   import { applyFollow } from '../lib/follow';
+  import { checkProof, makeProof, newNonce, newSessionId, saveSession, viaOf, type Session } from '../lib/provenance';
+  import SyncSummary from '../components/SyncSummary.svelte';
+  import type { Data } from '../lib/sync';
 
   type Step =
     | 'start' | 'preparing'
@@ -26,11 +29,21 @@
   let frames = $state<string[]>([]);
   let note = $state('');
   let progress = $state(0);
-  let result = $state({ got: 0, upd: 0, sent: 0, bad: 0, fresh: 0, pics: 0, votes: 0, knocks: 0, followed: 0, via: '' });
+  let result = $state({ got: 0, upd: 0, sent: 0, bad: 0, skipped: 0, fresh: 0, pics: 0, votes: 0, knocks: 0, followed: 0, via: '' });
 
   let peer: Peer | null = null;
   let peerHello: Hello | null = null;
   let session = 0; // a newer session cancels whatever the old one was waiting for
+
+  // Provenance (lib/provenance.ts): my nonce for this exchange, my proof for the peer (A only: B's goes in its reply),
+  // and the record of what arrived first through it.
+  let myNonce: Uint8Array | null = null;
+  let myProof: Uint8Array | undefined;
+  let rec: Session = blankRec();
+  let received = $state<Session[]>([]); // shown in the summary when done
+  function blankRec(): Session {
+    return { s: newSessionId(), t: Date.now(), p: null, k: 'anon', how: '', ids: [] };
+  }
 
   const QR_BUDGET = 48 * 1024; // keeps the animated code under ~20 s
   const QR_VOTES = 40; // ~170 B each; the rest wait for a direct connection or the next sync
@@ -45,7 +58,7 @@
     const cases = await delta(peerHello!, { ...send, maxBytes: QR_BUDGET - 170 * votes.length - kbytes });
     result.sent = cases.length;
     result.via = 'QR';
-    await show(dataMsg(cases, send, votes, knocks));
+    await show(dataMsg(cases, send, votes, knocks, myProof));
   }
   const interest = () => interestOf(app.settings);
 
@@ -56,7 +69,11 @@
     peerHello = null;
     frames = [];
     note = '';
-    result = { got: 0, upd: 0, sent: 0, bad: 0, fresh: 0, pics: 0, votes: 0, knocks: 0, followed: 0, via: '' };
+    result = { got: 0, upd: 0, sent: 0, bad: 0, skipped: 0, fresh: 0, pics: 0, votes: 0, knocks: 0, followed: 0, via: '' };
+    myNonce = null;
+    myProof = undefined;
+    rec = blankRec();
+    received = [];
     step = 'start';
   }
   onDestroy(() => {
@@ -79,13 +96,16 @@
       offer = await peer.offer().catch(() => null);
     }
     if (s !== session) return;
-    await show(await hello('h', interest(), offer, { hd: app.settings.hdPhotos }));
+    myNonce = newNonce();
+    await show(await hello('h', interest(), offer, { hd: app.settings.hdPhotos, n: myNonce }));
     step = 'a-hello';
   }
 
   async function onReplyA(msg: Msg) {
     if (msg.t !== 'r') return wrongCode(msg);
     peerHello = msg;
+    await provePeer(msg.ps);
+    if (msg.n instanceof Uint8Array) myProof = await makeProof(msg.n, msg.pk);
     const s = session;
     if (peer && msg.r) {
       step = 'connecting';
@@ -110,7 +130,7 @@
 
   // ── B: scans first ──────────────────────────────────────────
   async function onFirstScanB(msg: Msg) {
-    if (msg.t === 'd') return receiveOnly(msg.c, msg.vt, msg.kn, msg.f);
+    if (msg.t === 'd') return receiveOnly(msg);
     if (msg.t !== 'h') return wrongCode(msg);
     peerHello = msg;
     const s = session;
@@ -121,7 +141,9 @@
       answer = await peer.answer(msg.r).catch(() => null);
     }
     if (s !== session) return;
-    await show(await hello('r', interest(), answer, { hd: app.settings.hdPhotos }));
+    myNonce = newNonce();
+    const ps = msg.n instanceof Uint8Array ? await makeProof(msg.n, msg.pk) : undefined;
+    await show(await hello('r', interest(), answer, { hd: app.settings.hdPhotos, n: myNonce, ps }));
     step = 'b-reply';
     if (peer && answer) {
       const ch = await peer.open(14000);
@@ -140,7 +162,7 @@
 
   async function onDataB(msg: Msg) {
     if (msg.t !== 'd') return wrongCode(msg);
-    await receive(msg.c, msg.vt, msg.kn);
+    await receive(msg);
     step = 'preparing';
     await qrData();
     step = 'b-data';
@@ -148,7 +170,7 @@
 
   async function onDataA(msg: Msg) {
     if (msg.t !== 'd') return wrongCode(msg);
-    await receive(msg.c, msg.vt, msg.kn);
+    await receive(msg);
     await finish();
   }
 
@@ -163,10 +185,10 @@
       result.sent = cases.length;
       const votes = await votesFor(peerHello!);
       const knocks = await knocksFor(peerHello!);
-      await sendAll(ch, await packBatches(cases, send, undefined, votes, knocks), (sent, total) => (progress = total ? sent / total : 1));
+      await sendAll(ch, await packBatches(cases, send, undefined, votes, knocks, myProof), (sent, total) => (progress = total ? sent / total : 1));
       for (const raw of await inbox.next()) {
         const msg = (await unpack(raw)) as Msg;
-        if (msg.t === 'd') await receive(msg.c, msg.vt, msg.kn);
+        if (msg.t === 'd') await receive(msg);
       }
       if (peerHello!.g) await photoRound(ch, inbox);
       // let the last bytes leave before closing
@@ -206,27 +228,46 @@
     }
   }
 
-  async function receive(wires: unknown[], votes?: unknown, knocks?: unknown, follow?: unknown) {
-    const r = await applyIncoming(Array.isArray(wires) ? wires : [], app.pk, { hd: app.settings.hdPhotos });
+  /** The peer's proof over my nonce: when it checks, what arrives from now on is credited to its key. */
+  async function provePeer(ps: unknown) {
+    if (rec.k === 'peer' || !peerHello) return;
+    if (await checkProof(ps, myNonce, peerHello.pk, app.pk)) {
+      rec.p = peerHello.pk;
+      rec.k = 'peer';
+    }
+  }
+
+  async function receive(msg: Data) {
+    await provePeer(msg.ps); // before the cases, so they get the proven key
+    const wires = Array.isArray(msg.c) ? msg.c : [];
+    const r = await applyIncoming(wires, app.pk, { hd: app.settings.hdPhotos, via: viaOf(rec) });
+    rec.ids.push(...r.fresh);
     result.got += r.added;
     result.upd += r.updated;
     result.bad += r.rejected;
-    result.votes += (await applyVotes(votes, app.pk)).added; // after the cases: a vote needs both of its cases
-    const k = await applyKnocks(knocks, app.pk); // same: a knock needs its case
+    result.skipped += r.skipped;
+    result.votes += (await applyVotes(msg.vt, app.pk)).added; // after the cases: a vote needs both of its cases
+    const k = await applyKnocks(msg.kn, app.pk); // same: a knock needs its case
     result.knocks += k.fresh.length;
     void notifyKnocks(k.fresh);
-    result.followed += await applyFollow(follow, wires);
+    result.followed += await applyFollow(msg.f, wires);
   }
 
-  async function receiveOnly(wires: unknown[], votes?: unknown, knocks?: unknown, follow?: unknown) {
+  async function receiveOnly(msg: Data) {
     result.via = 'QR';
-    await receive(wires, votes, knocks, follow);
+    await receive(msg);
     await finish();
   }
 
   async function finish() {
     peer?.close();
     peer = null;
+    if (rec.ids.length) {
+      rec.how = result.via;
+      rec.t = Date.now();
+      await saveSession(rec);
+      received = [rec, ...received];
+    }
     step = 'done';
     result.fresh = (await runMatching()).length;
   }
@@ -247,6 +288,11 @@
         result.votes += r.votes;
         result.knocks += r.knocks;
         result.followed += r.followed;
+        result.skipped += r.skipped;
+        if (r.session.ids.length) {
+          await saveSession(r.session);
+          received = [...received, r.session];
+        }
       } catch (e) {
         failed = (e as Error).message;
       }
@@ -479,6 +525,7 @@
     {#if result.knocks}<p><strong>Te llegó {result.knocks === 1 ? 'un aviso' : `${result.knocks} avisos`}</strong> sobre tus casos: miralos en cada caso.</p>{/if}
     {#if result.followed}<p>Ahora seguís {result.followed === 1 ? 'el caso que te compartieron' : `${result.followed} casos que te compartieron`}: te avisamos de cada comparación para revisar. {result.followed === 1 ? 'Está' : 'Están'} en Inicio.</p>{/if}
     {#if result.bad}<p class="help">{result.bad} descartado{result.bad === 1 ? '' : 's'} por datos inválidos o firma incorrecta.</p>{/if}
+    {#if result.skipped}<p class="help">{result.skipped} omitido{result.skipped === 1 ? '' : 's'}: {result.skipped === 1 ? 'era' : 'eran'} de personas que bloqueaste o casos que deshiciste.</p>{/if}
     {#if result.fresh}<p class="hit">{result.fresh} {result.fresh === 1 ? 'comparación nueva' : 'comparaciones nuevas'} para revisar con tus casos.</p>{/if}
     <p class="help">Vía {result.via}.</p>
     <div class="row">
@@ -486,6 +533,9 @@
       <button class="btn" onclick={reset}>Otro teléfono</button>
     </div>
   </div>
+  {#each received as x (x.s)}
+    <SyncSummary session={x} />
+  {/each}
 {/if}
 
 <style>

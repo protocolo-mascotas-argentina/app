@@ -7,6 +7,13 @@ export type Status = 'A' | 'R' | 'E' | 'I'; // activo, reunido, expirado, desist
 export type Species = 'D' | 'C';
 export type Sex = 'M' | 'F' | 'U';
 export type Source = 'me' | 'peer' | 'mm';
+/** How a case first reached this phone (provenance.ts): a live sync with a proven key, a signed file, or neither. */
+export type ViaKind = 'peer' | 'file' | 'anon';
+export interface Via {
+  s: string; // session id
+  p: string | null; // the peer's key, when proven
+  k: ViaKind;
+}
 export type YNU = 'Y' | 'N' | 'U'; // sí, no, sin determinar
 
 export interface PetCase {
@@ -71,6 +78,7 @@ export interface PetCase {
   mine: 0 | 1;
   watch: 0 | 1;
   rx: number; // when this phone got it
+  via?: Via; // the exchange that first brought it; set once, never changed by later versions
 }
 
 /** One extra photo: digests only. The bytes live in the blobs store, keyed by digest, and may be missing. */

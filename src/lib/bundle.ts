@@ -8,6 +8,7 @@ import type { PetCase } from './types';
 import { applyVotes, toVoteWire, type Vote } from './votes';
 import { applyKnocks, notifyKnocks, toKnockWire, type Knock } from './knocks';
 import { applyFollow } from './follow';
+import { checkFile, newSessionId, signFile, type Session } from './provenance';
 
 /**
  * A case (or several) as one file, for when the phones cannot connect: sent by WhatsApp, Nearby Share, AirDrop, email.
@@ -24,7 +25,12 @@ export interface Bundle {
   vt?: unknown[]; // VoteWire[]: community votes on pairs (older phones ignore them)
   kn?: unknown[]; // KnockWire[]: knocks to case owners and replies (older phones ignore them)
   f?: string[]; // case ids the sender asks the receiver to follow (follow.ts; older phones ignore it)
+  pk?: string; // who packed it (provenance.ts); older phones ignore it
+  ps?: Uint8Array; // packer's signature over fileBody (provenance.ts fileTuple)
 }
+
+/** What the packer signs: everything but the gallery bytes, which are checked against the signed gallery records. */
+export const fileBody = (d: Partial<Bundle>): unknown[] => [d.c ?? [], d.vt ?? null, d.kn ?? null, d.f ?? null];
 
 const MARK = 'mmcase';
 const esc = (s: string) => s.replace(/[&<>"']/g, (ch) => `&#${ch.charCodeAt(0)};`);
@@ -44,6 +50,7 @@ export async function bundleBytes(cases: PetCase[], hd = true, votes: Vote[] = [
   if (votes.length) data.vt = votes.map(toVoteWire);
   if (knocks.length) data.kn = knocks.map(toKnockWire);
   if (follow.length) data.f = follow;
+  Object.assign(data, await signFile(fileBody(data)));
   return pack(data);
 }
 
@@ -104,7 +111,9 @@ export interface BundleResult {
   votes: number;
   knocks: number; // new ones addressed to me
   followed: number; // cases the sender asked me to follow, now followed
+  skipped: number; // from blocked keys or cases I undid
   ids: string[];
+  session: Session; // save it to let the user undo this file (provenance.ts)
 }
 
 export const MAX_BUNDLE = 64 * 1024 * 1024;
@@ -120,7 +129,11 @@ export async function importBundle(file: Blob, myPk: string, opts: { hd?: boolea
     data = null;
   }
   if (data?.app !== 'mm-mobile' || data.t !== 'cases' || !Array.isArray(data.c)) throw new Error('El archivo no es un caso de Misión Mascota');
-  const r = await applyIncoming(data.c, myPk, opts);
+  // A file signed by its packer names who sent it; an older or altered one stays anonymous.
+  const packer = await checkFile(data.pk, data.ps, fileBody(data));
+  const session: Session = { s: newSessionId(), t: Date.now(), p: packer === myPk ? null : packer, k: packer ? 'file' : 'anon', how: 'archivo', ids: [] };
+  const r = await applyIncoming(data.c, myPk, { ...opts, via: { s: session.s, p: session.p, k: session.k } });
+  session.ids = r.fresh;
   // Photos are kept only if a stored case's signed gallery record names their digest.
   const ids = new Set(data.c.map((w) => (Array.isArray(w) && Array.isArray(w[0]) ? w[0][1] : null)).filter((x): x is string => typeof x === 'string'));
   const asked: Uint8Array[] = [];
@@ -135,7 +148,7 @@ export async function importBundle(file: Blob, myPk: string, opts: { hd?: boolea
   const k = await applyKnocks(data.kn, myPk);
   void notifyKnocks(k.fresh);
   const followed = await applyFollow(data.f, data.c);
-  return { added: r.added, updated: r.updated, rejected: r.rejected, pics, votes, knocks: k.fresh.length, followed, ids: r.ids };
+  return { added: r.added, updated: r.updated, rejected: r.rejected, skipped: r.skipped, pics, votes, knocks: k.fresh.length, followed, ids: r.ids, session };
 }
 
 /** Shares the file through the system sheet where it can; otherwise downloads it. */
