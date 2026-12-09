@@ -59,9 +59,13 @@ export const getPublication = (caseId: string) => kvGet<Publication | null>(key(
 const savePublication = (caseId: string, p: Publication | null) => kvSet(key(caseId), p);
 
 let config: Promise<SiteConfig | null> | null = null;
+let configAt = 0;
+const CONFIG_TTL = 10 * 60_000; // tabs and installed apps stay open for days: a switch flipped on the site shows within minutes
 
-/** Whether the site takes cases from the app right now. Asked once per session; null when it cannot be reached. */
-export function siteConfig(): Promise<SiteConfig | null> {
+/** Whether the site takes cases from the app right now. Asked again after a few minutes; null when it cannot be reached. */
+export function siteConfig(now = Date.now()): Promise<SiteConfig | null> {
+  if (config && now - configAt > CONFIG_TTL) config = null;
+  if (!config) configAt = now;
   config ??= fetch(`${MM_API}/app-cases/config`, { headers: { Accept: 'application/json' } })
     .then((r) => (r.ok ? (r.json() as Promise<SiteConfig>) : null))
     .catch(() => null)

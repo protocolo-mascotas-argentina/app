@@ -87,32 +87,50 @@ export async function sendSighting(c: PetCase): Promise<SentSighting> {
 }
 
 let running: Promise<number> | null = null;
+const queued = new Map<string, PetCase>(); // asked for while a run was going: its own list may predate them
+
+/** One pass over these cases. `stop` when the site or the network says later: the rest wait for the next occasion. */
+async function sendSome(cases: PetCase[]): Promise<{ n: number; stop: boolean }> {
+  let n = 0;
+  if (!navigator.onLine) return { n, stop: true };
+  const todo: PetCase[] = [];
+  for (const c of cases) if (canReport(c) && (await due(c))) todo.push(c);
+  if (!todo.length) return { n, stop: false };
+  if (!(await siteConfig())?.sightings) return { n, stop: true };
+  for (const c of todo) {
+    try {
+      await sendSighting(c);
+      n++;
+    } catch (e) {
+      if (e instanceof TypeError || (e as { later?: boolean }).later) return { n, stop: true }; // offline, busy or closed
+      console.warn('sighting refused', c.id, e);
+    }
+  }
+  return { n, stop: false };
+}
 
 /**
  * Sends my seen cases the site has not taken yet. Quiet: errors are logged and the next occasion (start, reconnecting,
- * saving a case) tries again. Never two at once. Returns how many the site took.
+ * saving a case) tries again. Never two at once: cases asked for during a run go in a pass right after it, so a case
+ * saved while the start-up run is busy is not lost. Returns how many the site took.
  */
 export function flushSightings(cases: PetCase[], wanted: boolean): Promise<number> {
-  if (running) return running;
-  running = (async () => {
+  if (!wanted) return running ?? Promise.resolve(0);
+  for (const c of cases) queued.set(c.id, c);
+  running ??= (async () => {
     let n = 0;
     try {
-      if (!wanted || !navigator.onLine) return 0;
-      const todo: PetCase[] = [];
-      for (const c of cases) if (canReport(c) && (await due(c))) todo.push(c);
-      if (!todo.length || !(await siteConfig())?.sightings) return 0;
-      for (const c of todo) {
-        try {
-          await sendSighting(c);
-          n++;
-        } catch (e) {
-          if (e instanceof TypeError || (e as { later?: boolean }).later) break; // offline, busy or closed: later
-          console.warn('sighting refused', c.id, e);
-        }
+      while (queued.size) {
+        const batch = [...queued.values()];
+        queued.clear();
+        const r = await sendSome(batch);
+        n += r.n;
+        if (r.stop) break;
       }
     } catch (e) {
       console.warn('sightings failed', e);
     } finally {
+      queued.clear(); // stopped early: app.cases goes again at the next occasion
       running = null;
     }
     return n;
