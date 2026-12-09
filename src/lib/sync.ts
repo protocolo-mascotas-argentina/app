@@ -227,13 +227,14 @@ export async function applyIncoming(wires: unknown[], myPk?: string, opts: { hd?
       await store.put({ ...c, ...keep, photo, hd, ph: c.ph ?? (mm && e.photoUrl === c.photoUrl ? e.ph : null), rx: Date.now() });
       res.updated++;
       res.ids.push(c.id);
-    } else if (c.v === e.v && ((!e.photo && c.photo) || (!e.hd && c.hd) || (!e.gal && c.gal) || (!e.bx && c.bx) || (!e.xsig && c.xsig) || (!e.rsig && c.rsig))) {
-      // Same version, but the peer had a photo, gallery, box, traits or breed record this phone lacked (already checked in fromWire).
+    } else if (c.v === e.v && ((!e.photo && c.photo) || (!e.hd && c.hd) || (!e.gal && c.gal) || (!e.bx && c.bx) || (!e.xsig && c.xsig) || (!e.rsig && c.rsig) || (!e.osig && c.osig))) {
+      // Same version, but the peer had a photo, gallery, box, traits, breed or foster record this phone lacked (already checked in fromWire).
       const gal = e.gal ? { gal: e.gal, gsig: e.gsig } : { gal: c.gal, gsig: c.gsig };
       const box = e.bx ? { bx: e.bx, bsig: e.bsig } : { bx: c.bx, bsig: c.bsig };
       const traits = e.xsig || !c.xsig ? {} : { ...traitsOf(c), xsig: c.xsig };
       const breed = e.rsig || !c.rsig ? {} : { bid: c.bid, rsig: c.rsig };
-      await store.put({ ...e, photo: e.photo ?? c.photo, hd: e.hd ?? c.hd, ...gal, ...box, ...traits, ...breed, hops: keep.hops });
+      const foster = e.osig || !c.osig ? {} : { keep: c.keep, adopt: c.adopt, osig: c.osig };
+      await store.put({ ...e, photo: e.photo ?? c.photo, hd: e.hd ?? c.hd, ...gal, ...box, ...traits, ...breed, ...foster, hops: keep.hops });
       res.updated++;
     }
   }

@@ -9,7 +9,7 @@ import { extractBundle } from '../src/lib/bundle';
 import { candidates, score, SHOW_FROM } from '../src/lib/match';
 import { fromVoteWire, pairKey, tally, voteBoost, voteKey, voteTuple, type Vote } from '../src/lib/votes';
 import { fromMM } from '../src/lib/mm';
-import { tuple, toWire, photoDigest, fromWire, haveKey, peerHas, galleryTuple, traitsTuple, breedTuple } from '../src/lib/wire';
+import { tuple, toWire, photoDigest, fromWire, haveKey, peerHas, galleryTuple, traitsTuple, breedTuple, fosterTuple } from '../src/lib/wire';
 import { ulid } from '../src/lib/ulid';
 import { toB64url } from '../src/lib/bytes';
 import type { PetCase } from '../src/lib/types';
@@ -221,6 +221,35 @@ describe('signed cases', () => {
     odd.sig = await signWith(tuple(odd));
     odd.xsig = await signWith(traitsTuple(odd));
     expect((await roundTrip(toWire(odd)))?.eyes).toBeNull();
+  });
+
+  it('carries a separately signed foster record on found cases that older phones can skip', async () => {
+    const pk = toB64url(new Uint8Array(await crypto.subtle.exportKey('raw', pub)));
+    const signWith = async (x: unknown[]) => new Uint8Array(await crypto.subtle.sign('Ed25519', priv, cborEncode(x) as Uint8Array<ArrayBuffer>));
+    const roundTrip = async (w: unknown) => fromWire(cborDecode(cborEncode(w)));
+    const c = base({ au: pk, kind: 'F', keep: '2026-12-20', adopt: 1 });
+    c.sig = await signWith(tuple(c));
+    c.osig = await signWith(fosterTuple(c));
+
+    const w = toWire(c);
+    expect(w.length).toBe(10);
+    expect(w.slice(5, 9)).toEqual([null, null, null, null]); // records before it left empty
+    expect(await roundTrip(w)).toMatchObject({ keep: '2026-12-20', adopt: 1 });
+    expect(await roundTrip(w.slice(0, 9))).toMatchObject({ keep: null, adopt: null }); // an older phone
+
+    // Forged, replayed for another version, or riding on a lost case: foster dropped, case kept.
+    const forged = toWire(c) as unknown[];
+    forged[9] = [fosterTuple({ ...c, keep: '2027-06-01' }), c.osig];
+    expect(await roundTrip(forged)).toMatchObject({ id: c.id, keep: null });
+    const stale = toWire(c) as unknown[];
+    stale[9] = [fosterTuple({ ...c, v: 0 }), await signWith(fosterTuple({ ...c, v: 0 }))];
+    expect(await roundTrip(stale)).toMatchObject({ id: c.id, adopt: null });
+    const lost = base({ au: pk, kind: 'L' });
+    lost.sig = await signWith(tuple(lost));
+    const t = ['o', 1, lost.id, lost.v, lost.au, ['2026-12-20', null]];
+    expect(await roundTrip([...toWire(lost), null, null, null, null, [t, await signWith(t)]])).toMatchObject({ id: lost.id, keep: null });
+    // A lost case never signs nor sends one.
+    expect(fosterTuple({ ...lost, keep: '2026-12-20', adopt: 1 })[5]).toEqual([null, null]);
   });
 
   it('carries a separately signed breed record that older phones can skip', async () => {

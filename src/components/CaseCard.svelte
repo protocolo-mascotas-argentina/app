@@ -5,6 +5,8 @@
   import type { PetCase } from '../lib/types';
   import { isChecked } from '../lib/app.svelte';
   import { fichaId } from '../lib/linked';
+  import { keepSoon } from '../lib/foster';
+  import { today } from '../lib/geo';
 
   let { c, score, extra, grid = false }: { c: PetCase; score?: number; extra?: string; grid?: boolean } = $props();
 
@@ -21,6 +23,8 @@
       <span class="kind k{c.kind}">{KIND_TAG[c.kind]}</span>
       {#if mmn}<span class="st mmn" title="Publicación en misionmascota.org">MMN #{mmn}</span>{/if}
       {#if c.st !== 'A'}<span class="st">{STATUS[c.st]}</span>{/if}
+      {#if c.kind === 'F' && c.st === 'A' && keepSoon(c, today())}<span class="st urgent" title="Quien lo cuida puede tenerlo poco tiempo más">Tránsito por vencer</span>{/if}
+      {#if c.kind === 'F' && c.st === 'A' && c.adopt}<span class="st" title="Busca hogar si no aparece su familia">Busca hogar</span>{/if}
       {#if checked}<span class="chk" title="Revisado"><svg viewBox="0 0 24 24" width="12" height="12" aria-hidden="true"><path d="M5 12.5l4.5 4.5L19 7.5" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round" /></svg>Revisado</span>{/if}
       {#if score != null}<span class="score">{score}%</span>{/if}
     </div>
@@ -149,5 +153,8 @@
     padding: 0.05rem 0.4rem;
     border-radius: 99px;
     background: var(--soft);
+  }
+  .st.urgent {
+    background: color-mix(in srgb, var(--warn) 25%, var(--card));
   }
 </style>

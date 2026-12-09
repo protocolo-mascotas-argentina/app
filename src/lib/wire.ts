@@ -57,14 +57,27 @@ export function breedTuple(c: Pick<PetCase, 'id' | 'v' | 'au' | 'bid'>): unknown
 }
 export type BreedWire = [unknown[], Uint8Array];
 
-// [tuple, signature, hops, thumbnail, hd photo, gallery record?, box record?, traits record?, breed record?]. Older
-// phones read the first five (or six, seven, eight) and ignore the rest; a missing record before a present one is null.
+/**
+ * The foster record (docs/roles.md): on a found case, until when the keeper can foster it and whether it needs a new
+ * home should no family turn up. Signed apart like the breed, tied to one case version. Not part of MEIDAM-AR yet.
+ */
+export function fosterTuple(c: Pick<PetCase, 'id' | 'v' | 'au' | 'kind' | 'keep' | 'adopt'>): unknown[] {
+  const f = c.kind === 'F';
+  return ['o', 1, c.id, c.v, c.au, [f ? c.keep ?? null : null, f && c.adopt ? 1 : null]];
+}
+export type FosterWire = [unknown[], Uint8Array];
+const hasFoster = (c: Pick<PetCase, 'kind' | 'keep' | 'adopt'>) => c.kind === 'F' && (c.keep != null || !!c.adopt);
+
+// [tuple, signature, hops, thumbnail, hd photo, gallery record?, box record?, traits record?, breed record?, foster
+// record?]. Older phones read the first five (or six to nine) and ignore the rest; a missing record before a present
+// one is null.
 export type Wire =
   | [unknown[], Uint8Array | null, number, Uint8Array | null, Uint8Array | null]
   | [unknown[], Uint8Array | null, number, Uint8Array | null, Uint8Array | null, GalleryWire | null]
   | [unknown[], Uint8Array | null, number, Uint8Array | null, Uint8Array | null, GalleryWire | null, BoxWire | null]
   | [unknown[], Uint8Array | null, number, Uint8Array | null, Uint8Array | null, GalleryWire | null, BoxWire | null, TraitsWire]
-  | [unknown[], Uint8Array | null, number, Uint8Array | null, Uint8Array | null, GalleryWire | null, BoxWire | null, TraitsWire | null, BreedWire];
+  | [unknown[], Uint8Array | null, number, Uint8Array | null, Uint8Array | null, GalleryWire | null, BoxWire | null, TraitsWire | null, BreedWire]
+  | [unknown[], Uint8Array | null, number, Uint8Array | null, Uint8Array | null, GalleryWire | null, BoxWire | null, TraitsWire | null, BreedWire | null, FosterWire];
 
 /**
  * photo: send the thumbnail; hd: send the HD photo (direct connection only).
@@ -76,10 +89,13 @@ export function toWire(c: PetCase, opts: { photo?: boolean; hd?: boolean } = {})
   const gal: GalleryWire | null = own && c.gal?.length && c.gsig ? [galleryTuple(c), c.gsig] : null;
   const box: BoxWire | null = own && c.bx && c.bsig ? [boxTuple(c.au, c.bx), c.bsig] : null;
   const traits: TraitsWire | null = own && c.xsig && hasTraits(c) ? [traitsTuple(c), c.xsig] : null;
-  if (own && c.rsig && c.bid != null) return [...w, gal, box, traits, [breedTuple(c), c.rsig]];
-  if (traits) return [...w, gal, box, traits];
-  if (box) return [...w, gal, box];
-  return gal ? [...w, gal] : w;
+  const breed: BreedWire | null = own && c.rsig && c.bid != null ? [breedTuple(c), c.rsig] : null;
+  const foster: FosterWire | null = own && c.osig && hasFoster(c) ? [fosterTuple(c), c.osig] : null;
+  // Up to the last record present; the ones before it that are missing go as null.
+  const recs = [gal, box, traits, breed, foster];
+  let n = recs.length;
+  while (n && recs[n - 1] == null) n--;
+  return [...w, ...recs.slice(0, n)] as Wire;
 }
 
 export const photoDigest = digest16;
@@ -92,12 +108,14 @@ export async function signCase(c: PetCase): Promise<PetCase> {
     gal: c.gal?.length ? c.gal.slice(0, MAX_EXTRA) : null,
   };
   if (signed.kind !== 'S') signed.collarHex = null;
+  if (signed.kind !== 'F') (signed.keep = null), (signed.adopt = null);
   const gsig = signed.gal ? await sign(cborEncode(galleryTuple(signed))) : null;
   const xsig = hasTraits(signed) ? await sign(cborEncode(traitsTuple(signed))) : null;
   if (breedSpecies(signed.bid) !== signed.sp) signed.bid = null;
   const rsig = signed.bid != null ? await sign(cborEncode(breedTuple(signed))) : null;
+  const osig = hasFoster(signed) ? await sign(cborEncode(fosterTuple(signed))) : null;
   const { bx, bsig } = await myBoxRecord();
-  return { ...signed, gsig, xsig, rsig, bx, bsig, sig: await sign(cborEncode(tuple(signed))) };
+  return { ...signed, gsig, xsig, rsig, osig, bx, bsig, sig: await sign(cborEncode(tuple(signed))) };
 }
 
 /** Checks a gallery record against its (already verified) case. Returns null if it does not belong or is not signed. */
@@ -160,6 +178,20 @@ export async function fromBreedWire(w: unknown, c: Pick<PetCase, 'id' | 'v' | 'a
   return { bid: f[0] as number, rsig: own(sig) };
 }
 
+/** Checks a foster record against its (already verified) case: a found case, a date and/or the adoption flag, signed for this version. */
+export async function fromFosterWire(w: unknown, c: Pick<PetCase, 'id' | 'v' | 'au' | 'kind'>): Promise<{ keep: string | null; adopt: 1 | null; osig: Uint8Array } | null> {
+  if (c.kind !== 'F' || !Array.isArray(w) || !Array.isArray(w[0]) || !(w[1] instanceof Uint8Array)) return null;
+  const [t, sig] = w as FosterWire;
+  if (t.length !== 6 || t[0] !== 'o' || t[1] !== 1 || t[2] !== c.id || t[3] !== c.v || t[4] !== c.au) return null;
+  const f = t[5];
+  if (!Array.isArray(f) || f.length !== 2) return null;
+  const [keep, adopt] = f;
+  if (!(keep === null || (typeof keep === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(keep))) || !(adopt === null || adopt === 1)) return null;
+  if (keep === null && adopt === null) return null;
+  if (!(await verify(c.au, own(sig), cborEncode(t)))) return null;
+  return { keep, adopt, osig: own(sig) };
+}
+
 const str = (x: unknown, max: number) => (x === null || (typeof x === 'string' && x.length <= max) ? x : undefined);
 const num = (x: unknown, lo: number, hi: number) =>
   x === null || (typeof x === 'number' && Number.isFinite(x) && x >= lo && x <= hi) ? x : undefined;
@@ -170,7 +202,7 @@ const bytes = (x: unknown, max: number) => (x == null ? null : x instanceof Uint
 /** Rebuilds a case from the wire, checks every field and the signature. Returns null if anything is off. */
 export async function fromWire(w: unknown): Promise<PetCase | null> {
   if (!Array.isArray(w) || !Array.isArray(w[0])) return null;
-  const [t, rawSig, hops, rawPhoto, rawHd, rawGal, rawBox, rawTraits, rawBreed] = w as unknown[] as [unknown[], ...unknown[]];
+  const [t, rawSig, hops, rawPhoto, rawHd, rawGal, rawBox, rawTraits, rawBreed, rawFoster] = w as unknown[] as [unknown[], ...unknown[]];
   if (t[0] !== FORMAT || t.length !== 30) return null;
   const [, id, kind, st, sp, name, sex, size, coat, pat, colors, breed, desc, date, state, city, zone, lat, lng,
     pd, photoUrl, ph, contact, url, v, tm, exp, au, hdd, hdUrl] = t;
@@ -224,6 +256,11 @@ export async function fromWire(w: unknown): Promise<PetCase | null> {
     const r = rawBreed == null ? null : await fromBreedWire(rawBreed, pc);
     pc.bid = r?.bid ?? null;
     pc.rsig = r?.rsig ?? null;
+    // And for the foster record: without it the case just shows no foster date nor adoption flag.
+    const o = rawFoster == null ? null : await fromFosterWire(rawFoster, pc);
+    pc.keep = o?.keep ?? null;
+    pc.adopt = o?.adopt ?? null;
+    pc.osig = o?.osig ?? null;
   }
   return { ...pc, hops: pc.hops + 1, src: 'peer', mine: 0, watch: 0, rx: Date.now() };
 }

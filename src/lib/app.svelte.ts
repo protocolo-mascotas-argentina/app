@@ -1,4 +1,4 @@
-import { allCases, changed, db, onChange, purgeExpired } from './db';
+import { allCases, changed, db, onChange, purgeExpired, putCase } from './db';
 import { identity } from './identity';
 import { applyTheme } from './theme';
 import { loadSettings, saveSettings, interestOf, DEFAULTS, IMPORT_PRESETS, type ImportPreset, type Settings } from './settings';
@@ -13,13 +13,15 @@ import { myBoxRecord } from './box';
 import { sameBytes } from './wire';
 import { loadChecked, pruneChecked, saveChecked, type Checked } from './checked';
 import { dropLinkedImports, flushCloses } from './publish';
-import { askDue, flushHeartbeats, registerPeriodic } from './heartbeat';
+import { askDue, beatExp, flushHeartbeats, registerPeriodic } from './heartbeat';
 import { linkedImportIds } from './linked';
 import { syncRelay } from './relay';
 import { flushSightings } from './sightings';
 import { loadTrack, NOTE_MAX, pruneTrack, saveTrack, type Track, type TrackStatus } from './track';
 import { runDigest, urgent } from './digest';
 import { setWatch, MAX_WATCH } from './follow';
+import { loadAdoptNo, saveAdoptNo, type AdoptNo } from './foster';
+import { signCase } from './wire';
 
 /** App-wide state. Cases live in IndexedDB; this is the in-memory view the screens read. */
 export const app = $state({
@@ -33,6 +35,7 @@ export const app = $state({
   settings: DEFAULTS as Settings,
   checked: {} as Checked, // cases I marked as already looked at, by id
   track: {} as Track, // my status and note per followed case (volunteers), by id
+  adoptNo: {} as AdoptNo, // my found cases whose "¿Busca hogar?" I answered "not yet", by id
   toast: '',
   toastAction: null as null | { label: string; run: () => void },
   update: null as null | (() => void),
@@ -126,7 +129,8 @@ export async function start() {
   addEventListener('mm-db-blocked', () => !app.ready && (app.fail = 'blocked'));
   const slow = setTimeout(() => !app.ready && !app.fail && (app.fail = 'slow'), 12000);
   try {
-    const [{ pk }, settings, channels, checked, track] = await Promise.all([identity(), loadSettings(), loadChannels(), loadChecked(), loadTrack()]);
+    const [{ pk }, settings, channels, checked, track, adoptNo] = await Promise.all([identity(), loadSettings(), loadChannels(), loadChecked(), loadTrack(), loadAdoptNo()]);
+    app.adoptNo = adoptNo;
     app.pk = pk;
     app.settings = settings;
     applyTheme(settings.theme);
@@ -193,6 +197,24 @@ export async function digest() {
 }
 
 export const trackOf = (id: string) => app.track[id] ?? null;
+
+/**
+ * The keeper flags (or unflags) a found case as needing a new home: a new signed version, which also counts as a sign
+ * of life, so it pushes the expiry forward like a heartbeat.
+ */
+export async function setAdopt(c: PetCase, on: boolean) {
+  const now = Date.now();
+  await putCase(await signCase({ ...c, adopt: on ? 1 : null, v: c.v + 1, t: now, exp: beatExp(c, now) }));
+  if (!on) return;
+  delete app.adoptNo[c.id];
+  await saveAdoptNo($state.snapshot(app.adoptNo));
+}
+
+/** "Not yet" to "¿Busca hogar?": asked again in a month. */
+export async function declineAdopt(id: string) {
+  app.adoptNo[id] = Date.now();
+  await saveAdoptNo($state.snapshot(app.adoptNo));
+}
 
 /**
  * Sets my status and/or note on a case. A status also follows the case (within the cap), since tracking a case

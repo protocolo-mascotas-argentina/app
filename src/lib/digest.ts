@@ -1,5 +1,7 @@
 import { kvGet, kvSet } from './db';
 import { inArea } from './needs';
+import { keepSoon } from './foster';
+import { today } from './geo';
 import type { Interest, PetCase } from './types';
 
 /**
@@ -42,10 +44,15 @@ export async function queueDigest(n: number) {
 export const newInArea = (cases: PetCase[], area: Interest | null, since: number) =>
   cases.filter((c) => !c.mine && c.st === 'A' && c.kind !== 'S' && c.rx > since && inArea(c, area)).length;
 
-export function digestText(pending: number, fresh: number): string | null {
+/** Open found cases in the zone whose foster ends within a week: their keepers are running out of time. */
+export const keepingSoon = (cases: PetCase[], area: Interest | null, now: number) =>
+  cases.filter((c) => !c.mine && keepSoon(c, today(new Date(now))) && inArea(c, area)).length;
+
+export function digestText(pending: number, fresh: number, soon = 0): string | null {
   const parts: string[] = [];
   if (pending) parts.push(pending === 1 ? '1 comparación nueva en los casos que seguís' : `${pending} comparaciones nuevas en los casos que seguís`);
   if (fresh) parts.push(fresh === 1 ? '1 caso nuevo en tu zona' : `${fresh} casos nuevos en tu zona`);
+  if (soon) parts.push(soon === 1 ? '1 tránsito por vencer' : `${soon} tránsitos por vencer`);
   return parts.length ? parts.join(' · ') : null;
 }
 
@@ -56,7 +63,7 @@ export function digestText(pending: number, fresh: number): string | null {
 export async function runDigest(cases: PetCase[], area: Interest | null, now = Date.now()): Promise<string | null> {
   const s = await loadDigest();
   if (!digestDue(s.last, now)) return null;
-  const text = s.last ? digestText(s.pending, newInArea(cases, area, s.last)) : null;
+  const text = s.last ? digestText(s.pending, newInArea(cases, area, s.last), keepingSoon(cases, area, now)) : null;
   await saveDigest({ last: now, pending: 0 });
   if (!text) return null;
   if (typeof Notification !== 'undefined' && Notification.permission === 'granted') {

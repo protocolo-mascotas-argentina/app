@@ -11,6 +11,8 @@
   import Knocks from '../components/Knocks.svelte';
   import PublishToSite from '../components/PublishToSite.svelte';
   import HeartbeatAsk from '../components/HeartbeatAsk.svelte';
+  import AdoptAsk from '../components/AdoptAsk.svelte';
+  import { keepLabel } from '../lib/foster';
   import CloseConfirm from '../components/CloseConfirm.svelte';
   import { asksAbout, beat } from '../lib/heartbeat';
   import { canPublish, closeOnSite } from '../lib/publish';
@@ -260,6 +262,15 @@
 
   {#if c.mine}
     {#key c.id}<HeartbeatAsk {c} focus={latido === '1' || latido === 'no'} onclose={close} />{/key}
+    <AdoptAsk {c} />
+  {/if}
+
+  {#if c.kind === 'F' && c.st === 'A' && (c.keep || c.adopt)}
+    {@const kl = keepLabel(c, today())}
+    <div class="foster">
+      {#if kl}<p><b>{kl}</b>. {c.mine ? 'Lo ven quienes reciben el caso.' : 'Después de esa fecha quien lo cuida no puede seguir teniéndolo.'}</p>{/if}
+      {#if c.adopt}<p><b>Busca hogar</b> si no aparece su familia.</p>{/if}
+    </div>
   {/if}
 
   <dl class="facts">
@@ -565,6 +576,16 @@
   }
   section {
     margin-bottom: 1.4rem;
+  }
+  .foster {
+    padding: 0.6rem 0.8rem;
+    margin-bottom: 1rem;
+    border-radius: 10px;
+    border-left: 4px solid var(--found);
+    background: var(--card);
+  }
+  .foster p {
+    margin: 0.15rem 0;
   }
   .track {
     display: grid;

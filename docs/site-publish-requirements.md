@@ -22,3 +22,11 @@ field rather than trusting an unsigned flag.
 
 On the phone, saving a case asks for less (size, one colour and an explicit choice of sex, `U` allowed): enough to
 compare it, not enough to post it for people to read.
+
+## Future: foster fields (not sent yet)
+
+Found cases on the phone may carry a foster record (`wire.ts` `fosterTuple`, docs/roles.md): `keep`, the last day
+the keeper can foster the animal (YYYY-MM-DD), and `adopt`, set by the keeper when it needs a new home should no
+family turn up. They travel phone to phone, signed apart from the case, and are **not** sent to
+`POST /api/v1/app-cases` today: the site has no field for them and MEIDAM-AR 0.3.0 defines none. When the site adds
+them, send both in the `case` JSON of found cases only, and treat `adopt` as the keeper's word, never inferred.

@@ -139,6 +139,7 @@
     if (!c.colors.length) return (error = 'Elegí al menos un color: sin él no se puede comparar con otros casos.');
     if (!c.state && c.lat == null) return (error = 'Indicá la provincia o usá tu ubicación.');
     if (c.date > today()) return (error = 'La fecha no puede ser futura.');
+    if (c.kind === 'F' && c.keep && c.keep < c.date) return (error = 'La fecha del tránsito no puede ser anterior a cuando lo encontraste.');
     if ((contact?.length ?? 0) > MAX_CONTACT) return (error = 'Los contactos elegidos no entran: quitá alguno.');
     busy = true;
     try {
@@ -386,6 +387,16 @@
     <label>Localidad <input bind:value={c.city} maxlength="60" /></label>
     <label>Barrio o zona <input bind:value={c.zone} maxlength="80" /></label>
   </fieldset>
+
+  {#if c.kind === 'F'}
+    <!-- The foster record (docs/roles.md): signed apart, travels with the case, only on found cases. -->
+    <fieldset>
+      <legend>Tránsito (opcional)</legend>
+      <label>Puedo tenerlo hasta <input type="date" min={c.date} value={c.keep ?? ''} onchange={(e) => (c.keep = e.currentTarget.value || null)} /></label>
+      <p class="help">Así quienes ayudan saben cuánto tiempo hay. Dejalo vacío si no tenés una fecha.</p>
+      <label class="check"><input type="checkbox" checked={!!c.adopt} onchange={(e) => (c.adopt = e.currentTarget.checked ? 1 : null)} /><span>Busca hogar si no aparece su familia</span></label>
+    </fieldset>
+  {/if}
 
   <fieldset>
     <legend>Contacto público (opcional)</legend>

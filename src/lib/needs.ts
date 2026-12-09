@@ -1,4 +1,5 @@
-import { DAY, km } from './geo';
+import { DAY, km, today } from './geo';
+import { keepLabel, keepSoon } from './foster';
 import type { Interest, MatchRow, PetCase } from './types';
 import type { Track } from './track';
 
@@ -33,7 +34,8 @@ export interface NeedOpts {
 /**
  * Signals, strongest first: a followed case with comparisons nobody voted on (a vote is what moves them), a case
  * posted in the last two days, a followed case with no comparison at all, a phone case whose author gave no sign of
- * life in three weeks. Cases I marked "revisado" or "cerrado para mí" stay out.
+ * life in three weeks, a found case whose foster ends within a week (its keeper is running out of time) or that
+ * needs a new home. Cases I marked "revisado" or "cerrado para mí" stay out.
  */
 export function needsHelp(cases: PetCase[], matches: MatchRow[], o: NeedOpts): Need[] {
   const now = o.now ?? Date.now();
@@ -55,9 +57,12 @@ export function needsHelp(cases: PetCase[], matches: MatchRow[], o: NeedOpts): N
       if (unvoted) (score += 3), why.push(unvoted === 1 ? '1 comparación sin votos' : `${unvoted} comparaciones sin votos`);
       else if (!r.length) (score += 2), why.push('Sin comparaciones todavía');
     }
+    const day = today(new Date(now));
+    if (keepSoon(c, day)) (score += 3), why.push(keepLabel(c, day)!);
     if (Date.parse(c.date) >= now - NEW_DAYS * DAY) (score += 3), why.push('Nuevo');
     const quiet = Math.floor((now - c.t) / DAY);
     if (c.src !== 'mm' && quiet >= QUIET_DAYS) (score += 2), why.push(`Sin novedades hace ${quiet} días`);
+    if (c.kind === 'F' && c.adopt) (score += 1), why.push('Busca hogar');
     if (score) out.push({ c, score, why });
   }
   return out.sort((a, b) => b.score - a.score || (b.c.date < a.c.date ? -1 : b.c.date > a.c.date ? 1 : 0));

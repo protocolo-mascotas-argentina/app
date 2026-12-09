@@ -49,3 +49,6 @@ checks, votes and tracks the cases they care about.
 - "Can keep until" date (feeds the volunteer queue). "Needs a new home": only the keeper sets it; after 30 days
   without a family the weekly heartbeat asks "¿Busca hogar?". The case keeps matching lost cases.
 - Phone-only for now; see `site-publish-requirements.md` for the future site field.
+- Done: `wire.ts` (`fosterTuple`, element 10 of the wire), `lib/foster.ts`, `components/AdoptAsk.svelte`. The "¿Busca
+  hogar?" question is its own card next to the weekly heartbeat (Home and the case page), not a notification;
+  "Todavía no" holds 30 days. Flagging it re-signs the case, which counts as a sign of life.

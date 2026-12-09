@@ -51,6 +51,10 @@ export interface PetCase {
   xsig?: Uint8Array | null; // author's signature over the traits record (wire.ts traitsTuple)
   bid?: number | null; // breed_id, breeds.ts catalogue code (FCI number for dogs); signed apart from sig, like the traits
   rsig?: Uint8Array | null; // author's signature over the breed record (wire.ts breedTuple)
+  // Foster record (docs/roles.md), found cases only, signed apart from sig like the breed:
+  keep?: string | null; // the keeper can foster it until this day, YYYY-MM-DD
+  adopt?: 1 | null; // needs a new home if no family turns up; only the keeper sets it
+  osig?: Uint8Array | null; // author's signature over the foster record (wire.ts fosterTuple)
   contact: string | null; // public contact channels, contact.ts format ("IG @luna · MMN luna22"); travels everywhere
   url: string | null; // public page of the case, if any
   v: number; // version, raised by the author on every change
