@@ -91,6 +91,26 @@ function onDbChange() {
   rematch = setTimeout(() => runMatching().then(reload), 400);
 }
 
+/**
+ * The database is newer than this code: the service worker served an old cached build while a newer one already
+ * upgraded the data (a hard reload, another tab). The waiting worker never takes over, since the update banner needs
+ * a running app. Drop the worker and its app cache and reload from the network; the data stays. Once per minute at most.
+ */
+async function dropStaleBuild(): Promise<boolean> {
+  const KEY = 'mm-stale-reload';
+  if (Date.now() - Number(sessionStorage.getItem(KEY) || 0) < 60000) return false;
+  sessionStorage.setItem(KEY, String(Date.now()));
+  try {
+    const regs = (await navigator.serviceWorker?.getRegistrations()) ?? [];
+    await Promise.all(regs.map((r) => r.unregister()));
+    await Promise.all((await caches.keys()).filter((k) => k.startsWith('mm-')).map((k) => caches.delete(k)));
+  } catch {
+    /* reload anyway */
+  }
+  location.reload();
+  return true;
+}
+
 /** Start-up never hangs silently: a blocked database, a slow start or an error each show a screen saying what to do. */
 export async function start() {
   addEventListener('online', () => ((app.online = true), void autoImport(), void flushCloses(app.cases), void flushHeartbeats(app.cases), void relay()));
@@ -115,6 +135,7 @@ export async function start() {
     app.checked = pruneChecked(checked, app.cases.map((c) => c.id));
     if (Object.keys(app.checked).length !== Object.keys(checked).length) await saveChecked(app.checked);
   } catch (e) {
+    if ((e as Error)?.name === 'VersionError' && (await dropStaleBuild())) return; // reloading
     app.fail = 'error';
     app.failDetail = (e as Error)?.message ?? String(e);
     console.error('start failed', e);
