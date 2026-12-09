@@ -14,7 +14,8 @@
   import { applyVotes, type Vote } from '../lib/votes';
   import { applyKnocks, notifyKnocks, type Knock } from '../lib/knocks';
   import { applyFollow } from '../lib/follow';
-  import { checkProof, makeProof, newNonce, newSessionId, saveSession, viaOf, type Session } from '../lib/provenance';
+  import { checkProof, makeProof, markMet, newNonce, newSessionId, saveSession, viaOf, type Session } from '../lib/provenance';
+  import NameAsk from '../components/NameAsk.svelte';
   import SyncSummary from '../components/SyncSummary.svelte';
   import type { Data } from '../lib/sync';
 
@@ -41,6 +42,7 @@
   let myProof: Uint8Array | undefined;
   let rec: Session = blankRec();
   let received = $state<Session[]>([]); // shown in the summary when done
+  let metPk = $state(''); // the peer that proved its key: offer to name it when done
   function blankRec(): Session {
     return { s: newSessionId(), t: Date.now(), p: null, k: 'anon', how: '', ids: [] };
   }
@@ -74,6 +76,7 @@
     myProof = undefined;
     rec = blankRec();
     received = [];
+    metPk = '';
     step = 'start';
   }
   onDestroy(() => {
@@ -234,6 +237,8 @@
     if (await checkProof(ps, myNonce, peerHello.pk, app.pk)) {
       rec.p = peerHello.pk;
       rec.k = 'peer';
+      metPk = peerHello.pk;
+      await markMet(peerHello.pk);
     }
   }
 
@@ -533,6 +538,7 @@
       <button class="btn" onclick={reset}>Otro teléfono</button>
     </div>
   </div>
+  {#if metPk}<NameAsk pk={metPk} />{/if}
   {#each received as x (x.s)}
     <SyncSummary session={x} />
   {/each}

@@ -5,6 +5,7 @@ import { identity, sign, verify } from './identity';
 import { DAY } from './geo';
 import { MM_AUTHOR } from './wire';
 import { blockSender } from './knocks';
+import { loadContacts, saveContacts, withContact } from './contacts';
 import type { PetCase, Via, ViaKind } from './types';
 
 /**
@@ -87,6 +88,15 @@ export async function saveSession(x: Session): Promise<void> {
   changed();
 }
 
+/** A key that proved itself in a live sync: "visto en persona" in my contacts, named or not (contacts.ts). */
+export async function markMet(pk: string, now = Date.now()): Promise<void> {
+  const { pk: me } = await identity();
+  if (pk === me) return;
+  const all = await loadContacts();
+  await saveContacts(withContact(all, pk, { met: now }, all[pk]?.t ?? now));
+  changed();
+}
+
 export const viaOf = (x: Pick<Session, 's' | 'p' | 'k'>): Via => ({ s: x.s, p: x.p, k: x.k });
 
 // ── per-author summary ───────────────────────────────────────
@@ -164,6 +174,11 @@ export async function undoSession(s: string): Promise<number> {
   await kvSet('sessions', (await loadSessions()).filter((x) => x.s !== s));
   changed();
   return n;
+}
+
+/** Undoes every case a peer brought first, in any session still on this phone. */
+export async function undoCarrier(p: string): Promise<number> {
+  return drop((await (await db()).getAll('cases')).filter((c) => c.via?.p === p));
 }
 
 /** Undoes one author's cases from one session. */

@@ -1,8 +1,9 @@
 <script lang="ts">
   import { siteLink } from '../lib/sitelink';
-  import { app, caseById, relay, toast } from '../lib/app.svelte';
-  import { CHANNEL_TYPES, MAX_CONTACT, format, href, parse, serialize, type Channel } from '../lib/contact';
+  import { app, caseById, relay, setContact, toast } from '../lib/app.svelte';
   import { blockAuthor } from '../lib/provenance';
+  import { CHANNEL_TYPES, MAX_CONTACT, format, href, parse, serialize, type Channel } from '../lib/contact';
+  import { nameOf } from '../lib/contacts';
   import { makeKnock, markKnocksSeen, sendKnock, MAX_KNOCKS_PER_TARGET, MAX_NOTE, type Knock } from '../lib/knocks';
   import { MM_AUTHOR } from '../lib/wire';
   import { KIND, SPECIES } from '../lib/vocab';
@@ -78,6 +79,7 @@
 
   async function block(who: string) {
     await blockAuthor(who, c.id);
+    await setContact(who, { trust: 0 });
     toast('Bloqueado: no vas a ver ni pasar más avisos, casos ni votos de esa persona');
   }
 </script>
@@ -92,7 +94,7 @@
 {#snippet message(x: Knock)}
   {@const rel = x.body?.m ? caseById(x.body.m) : undefined}
   <div class="msg" class:me={x.au === app.pk}>
-    <p class="meta">{x.au === app.pk ? 'Vos' : x.re ? 'El dueño' : `Persona ${x.au.slice(0, 6)}`} · {when(x.t)}{#if !x.seen && x.au !== app.pk} · <b>nuevo</b>{/if}</p>
+    <p class="meta">{x.au === app.pk ? 'Vos' : x.re ? 'El dueño' : nameOf(x.au, app.contacts)} · {when(x.t)}{#if !x.seen && x.au !== app.pk} · <b>nuevo</b>{/if}</p>
     {#if x.body}
       {#if x.body.n}<p class="note">{x.body.n}</p>{/if}
       {#if x.body.c}<ul>{@render channels(x.body.c)}</ul>{/if}
@@ -155,6 +157,7 @@
               {#if th.box && th.list.filter((x) => x.au === app.pk).length < MAX_KNOCKS_PER_TARGET}
                 <button class="btn small primary" onclick={() => start(th.who)}>Responder</button>
               {/if}
+              <a class="btn small ghost" href="#/persona/{encodeURIComponent(th.who)}">Ficha</a>
               <button class="btn small ghost" onclick={() => block(th.who)}>Bloquear</button>
             </div>
           {/if}

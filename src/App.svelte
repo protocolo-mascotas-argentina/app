@@ -6,7 +6,8 @@
   import Sync from './pages/Sync.svelte';
   import Settings from './pages/Settings.svelte';
   import MapPage from './pages/MapPage.svelte';
-  import Ranking from './pages/Ranking.svelte';
+  import Person from './pages/Person.svelte';
+  import Contacts from './pages/Contacts.svelte';
   import Tracked from './pages/Tracked.svelte';
   import ShareLink from './pages/ShareLink.svelte';
   import Intro from './components/Intro.svelte';
@@ -72,8 +73,10 @@
       <MapPage />
     {:else if route.name === 'seguidos'}
       <Tracked />
-    {:else if route.name === 'ranking'}
-      <Ranking />
+    {:else if route.name === 'persona'}
+      {#key route.arg}<Person pk={route.arg} />{/key}
+    {:else if route.name === 'contactos' || route.name === 'ranking'}
+      <Contacts />
     {:else if route.name === 'link'}
       {#key route.query.get('u')}<ShareLink />{/key}
     {:else if route.name === 'ajustes'}

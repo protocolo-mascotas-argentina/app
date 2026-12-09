@@ -22,6 +22,9 @@ import { runDigest, urgent } from './digest';
 import { setWatch, MAX_WATCH } from './follow';
 import { loadAdoptNo, saveAdoptNo, type AdoptNo } from './foster';
 import { signCase } from './wire';
+import { loadContacts, saveContacts, withContact, type Contact, type Contacts } from './contacts';
+import { blockedKeys, unblockSender } from './knocks';
+import { blockAuthor } from './provenance';
 
 /** App-wide state. Cases live in IndexedDB; this is the in-memory view the screens read. */
 export const app = $state({
@@ -36,6 +39,8 @@ export const app = $state({
   checked: {} as Checked, // cases I marked as already looked at, by id
   track: {} as Track, // my status and note per followed case (volunteers), by id
   adoptNo: {} as AdoptNo, // my found cases whose "¿Busca hogar?" I answered "not yet", by id
+  contacts: {} as Contacts, // names, trust and validation I keep per key (contacts.ts)
+  blocked: new Set() as Set<string>, // keys I blocked (knocks.ts, provenance.ts)
   toast: '',
   toastAction: null as null | { label: string; run: () => void },
   update: null as null | (() => void),
@@ -63,7 +68,9 @@ export function dismissToast() {
 
 export async function reload() {
   const d = await db();
-  const [cases, matches, votes, knocks] = await Promise.all([allCases(), d.getAll('matches'), d.getAll('votes'), d.getAll('knocks')]);
+  const [cases, matches, votes, knocks, contacts, blocked] = await Promise.all([allCases(), d.getAll('matches'), d.getAll('votes'), d.getAll('knocks'), loadContacts(), blockedKeys()]);
+  app.contacts = contacts;
+  app.blocked = new Set(blocked);
   const linked = linkedImportIds(cases); // the site's copy of a phone case published there: same animal, shown once
   const shown = linked.size ? cases.filter((c) => !linked.has(c.id) || c.mine) : cases;
   shown.sort((a, b) => (b.date < a.date ? -1 : b.date > a.date ? 1 : b.t - a.t));
@@ -321,6 +328,26 @@ export async function uncheckAll(): Promise<() => Promise<void>> {
     app.checked = prev;
     await saveChecked(prev);
   };
+}
+
+/** Changes my contact for a key (name, trust, note, verified). */
+export async function setContact(pk: string, patch: Partial<Omit<Contact, 't'>>) {
+  if (pk === app.pk) return;
+  app.contacts = withContact(await loadContacts(), pk, patch);
+  await saveContacts(app.contacts);
+  changed();
+}
+
+export type TrustChoice = 'yes' | 'none' | 'block';
+export const trustOf = (pk: string): TrustChoice => (app.blocked.has(pk) ? 'block' : app.contacts[pk]?.trust ? 'yes' : 'none');
+
+/** Confío / sin opinión / bloqueado. Blocking deletes the key's cases, votes and knocks (provenance.ts blockAuthor). */
+export async function setTrust(pk: string, to: TrustChoice): Promise<number> {
+  let gone = 0;
+  if (to === 'block') gone = await blockAuthor(pk);
+  else if (app.blocked.has(pk)) await unblockSender(pk);
+  await setContact(pk, { trust: to === 'yes' ? 1 : 0 });
+  return gone;
 }
 
 export const caseById = (id: string) => app.cases.find((c) => c.id === id);

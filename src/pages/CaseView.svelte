@@ -36,6 +36,8 @@
   import { pack } from '../lib/codec';
   import { toFrames } from '../lib/frames';
   import { dataMsg } from '../lib/sync';
+  import PersonChip from '../components/PersonChip.svelte';
+  import { LEVEL_LABEL, levelOf, nameOf } from '../lib/contacts';
   import { makeBundleFile, shareFile } from '../lib/bundle';
   import { signCase, MM_AUTHOR } from '../lib/wire';
   import { back, go, route } from '../lib/router.svelte';
@@ -302,6 +304,11 @@
     </div>
     <h2>{c.name || SPECIES[c.sp]}</h2>
     <p>{KIND_VERB[c.kind]} {whenWhere(c)}.</p>
+    {#if !c.mine && c.au !== MM_AUTHOR}
+      {@const lvl = levelOf(app.contacts[c.au])}
+      <p class="author">Publicado por <PersonChip pk={c.au} link />{#if lvl}<small> · {LEVEL_LABEL[lvl]}</small>{/if}</p>
+      {#if c.via?.p && c.via.p !== c.au}<p class="help">Te lo pasó <a href="#/persona/{encodeURIComponent(c.via.p)}">{nameOf(c.via.p, app.contacts)}</a>.</p>{/if}
+    {/if}
     {#if !c.mine && c.au !== MM_AUTHOR && c.st === 'A' && c.kind !== 'S'}
       <p class="help">Quien lo publicó dio señales {lifeSign(c.t)}.</p>
     {/if}
@@ -554,6 +561,16 @@
 {/if}
 
 <style>
+  .author {
+    display: flex;
+    align-items: center;
+    gap: 0.35rem;
+    flex-wrap: wrap;
+    margin: 0.4rem 0 0;
+  }
+  .author small {
+    color: var(--muted);
+  }
   .head {
     margin: 0.9rem 0 0.6rem;
   }

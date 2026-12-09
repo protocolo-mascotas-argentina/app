@@ -16,6 +16,8 @@
   const checked = $derived(!c.mine && isChecked(c.id));
   const tags = $derived(linkTags(c));
   const dupe = $derived(sameLinkCases(c, app.cases).length > 0);
+  // My name for the author, only when I gave one: cards stay short for everyone else.
+  const who = $derived(!c.mine && app.contacts[c.au]?.name ? app.contacts[c.au] : null);
   const place = $derived([c.zone, c.city, c.state === 'Ciudad Autónoma de Buenos Aires' ? 'CABA' : c.state].filter(Boolean).slice(0, 2).join(', '));
 </script>
 
@@ -40,11 +42,19 @@
       {when}{place ? ` · ${place}` : ''}
       {#if tags.length}<span class="lk" title="También publicado en otros sitios">{#each tags as t}<b>{t}</b>{/each}</span>{/if}
     </div>
+    {#if who}<div class="who">por {who.name}{#if who.trust} <b title="De confianza">✓</b>{/if}</div>{/if}
     {#if extra}<div class="extra">{extra}</div>{/if}
   </div>
 </a>
 
 <style>
+  .who {
+    font-size: 0.8rem;
+    color: var(--muted);
+  }
+  .who b {
+    color: var(--brand);
+  }
   .card {
     display: grid;
     grid-template-columns: 72px 1fr;

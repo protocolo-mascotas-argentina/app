@@ -1,6 +1,8 @@
 <script lang="ts">
-  import { app, toast } from '../lib/app.svelte';
-  import { blockAuthor, summarize, undoAuthorInSession, undoSession, MANY_NEW, type Session } from '../lib/provenance';
+  import { app, setTrust, toast } from '../lib/app.svelte';
+  import { summarize, undoAuthorInSession, undoSession, MANY_NEW, type Session } from '../lib/provenance';
+  import { nameOf } from '../lib/contacts';
+  import PersonChip from './PersonChip.svelte';
 
   /** What one exchange brought, per author, with undo and block (docs/trust.md, phase 1). */
   let { session, compact = false }: { session: Session; compact?: boolean } = $props();
@@ -11,12 +13,9 @@
   let confirmAll = $state(false);
   let busy = $state(false);
 
-  /** A steady colour per key, so the same person is easy to spot again. */
-  const hue = (au: string) => [...au.slice(0, 8)].reduce((h, ch) => (h * 31 + ch.charCodeAt(0)) % 360, 7);
-  const short = (pk: string) => pk.slice(0, 6);
   const casos = (n: number) => `${n} caso${n === 1 ? '' : 's'}`;
   const from = $derived(
-    session.k === 'peer' ? `del teléfono ${short(session.p!)}` : session.k === 'file' ? `en un archivo firmado por ${short(session.p!)}` : 'de un teléfono sin identificar',
+    session.k === 'peer' ? `de ${nameOf(session.p!, app.contacts)}, en persona` : session.k === 'file' ? `en un archivo firmado por ${nameOf(session.p!, app.contacts)}` : 'de un teléfono sin identificar',
   );
 
   async function run(fn: () => Promise<number>, done: (n: number) => string) {
@@ -33,7 +32,7 @@
   }
 
   const undoOne = (au: string) => run(() => undoAuthorInSession(session.s, au), (n) => `Deshecho: se borraron ${casos(n)}. No vuelven aunque otro teléfono los mande.`);
-  const block = (au: string) => run(() => blockAuthor(au), (n) => `Bloqueada: se borraron ${casos(n)} y no vas a recibir más de esa persona.`);
+  const block = (au: string) => run(() => setTrust(au, 'block'), (n) => `Bloqueada: se borraron ${casos(n)} y no vas a recibir más de esa persona.`);
   const undoAll = () => run(() => undoSession(session.s), (n) => `Deshecho: se borraron ${casos(n)}. No vuelven aunque otro teléfono los mande.`);
 </script>
 
@@ -46,9 +45,8 @@
     <ul>
       {#each rows as r (r.au)}
         <li class:warn={r.many}>
-          <span class="av" style="--h:{hue(r.au)}" aria-hidden="true">{r.au.slice(0, 2).toUpperCase()}</span>
           <span class="who">
-            <b>Persona <code>{short(r.au)}</code></b>
+            <PersonChip pk={r.au} link />
             <small>
               {casos(r.ids.length)}{#if r.isNew} · primera vez que te llega algo suyo{/if}
               {#if r.many}<br /><strong>Muchos casos de golpe (más de {MANY_NEW}): revisalos.</strong>{/if}
@@ -89,7 +87,7 @@
   }
   li {
     display: grid;
-    grid-template-columns: auto 1fr;
+    grid-template-columns: 1fr;
     gap: 0.4rem 0.6rem;
     align-items: center;
     padding: 0.5rem;
@@ -98,17 +96,6 @@
   }
   li.warn {
     border-color: var(--accent);
-  }
-  .av {
-    width: 2.2rem;
-    height: 2.2rem;
-    border-radius: 50%;
-    display: grid;
-    place-items: center;
-    font-size: 0.8rem;
-    font-weight: 700;
-    color: #fff;
-    background: hsl(var(--h) 55% 45%);
   }
   .who {
     display: grid;

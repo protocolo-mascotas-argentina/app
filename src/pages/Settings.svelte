@@ -19,6 +19,8 @@
   import { blockedInfo, blockedKeys, unblockSender, type BlockedInfo } from '../lib/knocks';
   import { loadSessions, pruneSessions, summarize, type Session } from '../lib/provenance';
   import SyncSummary from '../components/SyncSummary.svelte';
+  import PersonChip from '../components/PersonChip.svelte';
+  import { nameOf, verifyCode } from '../lib/contacts';
 
   let area = $state({ ...app.settings.area });
   let importing = $state<ImportProgress | null>(null);
@@ -252,7 +254,7 @@
   <p class="help">Lo que te llegó en los últimos 30 días, por intercambio. Si algo no corresponde, deshacelo o bloqueá a quien lo publicó.</p>
   {#each liveSessions as x (x.s)}
     <details>
-      <summary>{when(x.t)} · {x.how || 'intercambio'}{x.p ? ` · teléfono ${x.p.slice(0, 6)}` : ''}</summary>
+      <summary>{when(x.t)} · {x.how || 'intercambio'}{x.p ? ` · ${nameOf(x.p, app.contacts)}` : ''}</summary>
       <SyncSummary session={x} compact />
     </details>
   {/each}
@@ -267,7 +269,7 @@
     {#each blocked as { pk, info } (pk)}
       {@const bc = info?.c ? caseById(info.c) : undefined}
       <li>
-        <span>Persona <code>{pk.slice(0, 6)}</code>
+        <span><PersonChip {pk} link />
           {#if info}<small>Bloqueada el {new Date(info.t).toLocaleDateString('es-AR', { dateStyle: 'short' })}{#if info.c} · en {#if bc}<a href="#/caso/{encodeURIComponent(bc.id)}">{SPECIES[bc.sp]} {KIND[bc.kind].toLowerCase()}{bc.name ? ` · ${bc.name}` : ''}</a>{:else}un caso que ya no está en este teléfono{/if}{/if}</small>{/if}
         </span>
         <button class="btn small" onclick={() => unblock(pk)}>Desbloquear</button>
@@ -334,13 +336,13 @@
 <section class="box">
   <h2>Este teléfono</h2>
   <p class="help">{app.cases.length} casos guardados{usage ? ` · ${usage}` : ''}.</p>
-  <p class="help">Tu identidad: <code>{app.pk.slice(0, 12)}…</code> Firma tus casos para que nadie más pueda cambiarlos.</p>
+  <p class="help">Tu identidad firma tus casos para que nadie más pueda cambiarlos. Código de verificación: <code>{verifyCode(app.pk)}</code></p>
   {#if app.update}
     <button class="btn primary" onclick={app.update}>Actualizar a la nueva versión</button>
   {/if}
   <div class="row">
     <a class="btn small" href="#/intro">Ver cómo funciona</a>
-    <a class="btn small" href="#/ranking">Ranking de reputación</a>
+    <a class="btn small" href="#/contactos">Contactos</a>
   </div>
   <p class="help">Versión {versionLabel} · Datos en formato abierto <a href={siteLink('https://misionmascota.org/desarrolladores/estandar')} target="_blank" rel="noopener">MEIDAM-AR</a>.
     Software libre (<a href={SOURCE_URL} target="_blank" rel="noopener">código fuente</a>, licencia AGPL-3.0).</p>

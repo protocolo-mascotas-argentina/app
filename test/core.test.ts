@@ -561,29 +561,12 @@ describe('map blur', () => {
   });
 });
 
-describe('reputation', () => {
-  it('ranks author keys by days active, cases passed along and posts by kind', async () => {
-    const { ranking, pointsOf } = await import('../src/lib/reputation');
+describe('ulid time', () => {
+  it('reads the time of a phone id, none of a site id', async () => {
     const { ulidTime } = await import('../src/lib/ulid');
-    const DAY = 86_400_000;
     const t0 = Date.UTC(2026, 10, 1);
     expect(ulidTime(ulid(t0))).toBe(t0);
     expect(ulidTime('mm:2450')).toBeNull();
-    const sig = new Uint8Array(64);
-    const cases = [
-      // a: active 10 days, one lost passed along by someone else (hops 2), one found straight from them (hops 1)
-      base({ id: ulid(t0), au: 'a', kind: 'L', t: t0 + DAY, hops: 2, src: 'peer', mine: 0, sig }),
-      base({ id: ulid(t0 + 2 * DAY), au: 'a', kind: 'F', t: t0 + 9 * DAY + 5, hops: 1, src: 'peer', mine: 0, sig }),
-      // b: one seen, one day
-      base({ id: ulid(t0), au: 'b', kind: 'S', t: t0 + 1000, hops: 3, src: 'peer', mine: 0, sig }),
-      // imported site posts and unsigned drafts carry no reputation
-      base({ id: 'mm:1', au: 'misionmascota.org', kind: 'F', t: t0, sig: null }),
-    ];
-    const r = ranking(cases);
-    expect(r.map((x) => x.au)).toEqual(['a', 'b']);
-    expect(r[0]).toMatchObject({ days: 10, shared: 1, L: 1, F: 1, S: 0, points: 1 + 2 + 3 + 5 });
-    expect(r[1]).toMatchObject({ days: 1, shared: 1, S: 1, points: 0 + 2 + 2 });
-    expect(pointsOf({ days: 5000, shared: 0, L: 0, F: 0, S: 0 })).toBe(52);
   });
 });
 

@@ -73,14 +73,32 @@ means block plus hide.
 ### Sync summary
 
 After every sync or file import: "Recibiste N casos de M autores". Each author is listed with a count and the actions
-**Ver fuente** (phase 2) / **Deshacer** / **Bloquear** (asks once more). Authors with a tombstone or member flag come
+**Ver ficha** (the person's page) / **Deshacer** / **Bloquear** (asks once more). Authors with a tombstone or member flag come
 first and blurred (phase 3+). New authors who brought more than 5 cases come first and are marked. A single
 **Deshacer todo** undoes the session. The same summaries stay in Ajustes → Casos recibidos for 30 days.
 
-### Fuente sheet
+### Contacts
 
-Opened from a case card ("Fuente"), from the sync summary and from the author line on a case page. It replaces
-`Ranking.svelte`. Facts, each shown only when present:
+Local only, never travels: a name I give a key can't be imitated by someone picking a name. In the backup.
+
+- **Name** (free text) and **trust** are separate: naming a key says nothing about trusting it. Trust is *Confío* /
+  *Sin opinión* / *Bloqueada*. Bloqueada is the block list. Only *Confío* will seed phase 4.
+- **Validation**: *nombrado* (I typed a name: proves nothing), *visto en persona* (the key passed the signed handshake
+  in a live sync with me; set automatically), *verificado* (we compared the verification code face to face).
+- **Verification code**: 16 digits, in groups of four, from SHA-256 of the raw key (about 53 bits). The 6-character key
+  prefix shown before took hours on a GPU to imitate. Unnamed keys show as "Persona" plus the first 8 digits, to tell
+  them apart; verifying means comparing all 16.
+- **Where names show**: wherever a key does: case page ("Publicado por …", "Te lo pasó …"), case cards (only named
+  contacts, "por Ana ✓"), sync summary, Ajustes → Casos recibidos, knocks, blocked list. Home order is unchanged.
+- **Created from**: the post-sync question "¿Con quién compartiste?", the sync summary, the case page, knocks, the
+  blocked list: each links to the person's page.
+- kv `contacts`: `{pk: {name, trust, met?, verified?, note, t}}`, 1000 at most (keys only met go first). A new key
+  for someone I know (lost phone) is a stranger until I name it; nothing is carried over.
+
+### Person page (was "person page")
+
+One page per key, `#/persona/<pk>`, named or not, opened from every place a key shows. It replaces
+`Ranking.svelte`. It holds the contact (name, trust, validation, code, note) and facts, each shown only when present:
 
 | Fact | Source |
 |---|---|
@@ -163,7 +181,7 @@ Signed by a site operational key, valid 90 days, renewed online by the holder:
 From a match, the owner of the lost case taps "Reunido con este caso". That builds `['u', 1, lostId, foundId, t]`
 signed by the lost case's author. The keeper confirms by signing the same tuple (by knock reply or at the next sync).
 Only a record with both signatures counts. It travels in `Data.ru` and is kept while either case is held.
-Closing a case as reunido stays one-sided, as it is today. The co-signed record exists only as a fact for the Fuente sheet.
+Closing a case as reunido stays one-sided, as it is today. The co-signed record exists only as a fact for the person page.
 
 ### Moderation tombstones
 
@@ -177,10 +195,10 @@ Closing a case as reunido stays one-sided, as it is today. The co-signed record 
     receipts after `t` are ignored.
 - **Travel**: gossiped like votes (Bloom `xb` in Hello/Request, `xt` in Data), and fetched online from
   `GET /api/v1/app-moderation/tombstones?since=`. Checked at `fromWire`, before anything is stored.
-- **Report to the site**: Fuente sheet / case menu → "Reportar a misionmascota.org". This needs a connection and sends
+- **Report to the site**: person page / case menu → "Reportar a misionmascota.org". This needs a connection and sends
   `POST /api/v1/app-moderation/reports` with the case id, version, author, photo digests, a reason and the reporter's key,
   all signed. **Never the photo bytes**: the site fetches what it needs from the author's published copy or asks the reporter.
-- **Appeals**: none in the app. The Fuente sheet's "contenido removido" links to the site's contact page.
+- **Appeals**: none in the app. The person page's "contenido removido" links to the site's contact page.
 - Tombstones of kind `a` and `p` are kept 1 year, `c` while the case could still travel (`exp` + 30 days).
 
 ## Phase 1: provenance and undo (client only)
@@ -194,28 +212,32 @@ Closing a case as reunido stays one-sided, as it is today. The co-signed record 
   (`pk`, `ps`), `votes.ts` (blocked voters), `pages/Sync.svelte`, `pages/Settings.svelte` (Casos recibidos),
   `test/provenance.test.ts`. Not in the backup yet: `sessions`, `dropped`, `carriers`.
 
-## Phase 2: Fuente sheet, ranking removed
+## Phase 2: person page, contacts, ranking removed
 
 - Delete `ranking()`, `pointsOf`, `MAX_DAYS` and `pages/Ranking.svelte`, plus their entry in Ajustes and the README row.
-- Fuente sheet with the facts available so far: first seen, carrier hygiene, block. Its actions.
+- Person page with the facts available so far: cases published here, first seen, carrier hygiene, block. Its actions.
+- Contacts: names, trust, validation levels, verification code.
+- Done: `lib/contacts.ts`, `pages/Person.svelte`, `pages/Contacts.svelte` (`#/contactos`, old `#/ranking` lands there),
+  `components/PersonChip.svelte`, `components/NameAsk.svelte`, `provenance.ts` (`markMet`, `undoCarrier`),
+  `app.svelte.ts` (`contacts`, `blocked`, `setContact`, `setTrust`), backup, `test/contacts.test.ts`.
 
 ## Phase 3: moderation (needs the site)
 
 - Root and operational keys, tombstone record, Bloom `xb` / `xt`, online fetch, refusal in `fromWire`.
 - Report button. Site side: reports queue in the admin panel, tombstone issuing.
-- Fuente: "contenido removido por moderación".
+- Person page: "contenido removido por moderación".
 
 ## Phase 4: meeting receipts
 
 - Receipts issued after authenticated syncs, kv `receipts`, author bundle `tb` (receipts on direct link and in files
   only), store `bundles`, counting rules.
-- Fuente: "conocido por N personas que vos conocés".
+- Person page: "conocido por N personas que vos conocés".
 
 ## Phase 5: site attestations and reunions
 
 - Attestation record and its renewal endpoint; it travels in the bundle (QR included).
 - Co-signed reunions (`ru`) and vote accuracy.
-- Fuente: verified and reunited counts, reunions confirmed, comparisons right.
+- Person page: verified and reunited counts, reunions confirmed, comparisons right.
 
 ## Phase 6: vetted members
 
