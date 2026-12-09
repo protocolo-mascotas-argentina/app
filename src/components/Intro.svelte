@@ -2,8 +2,9 @@
   /**
    * First-run intro: swipeable cards with slow looping drawings that explain the model
    * (cases live on phones, travel phone to phone, matching on the phone) and ask the person
-   * to accept the risks of free software with no server and no moderation. The second to last
-   * card offers a quick auto-import setup; the last cannot be passed without ticking the box.
+   * to accept the terms of free software with no server and no moderation: a short friendly summary,
+   * the full terms behind a tap. The second to last card offers a quick auto-import setup; the last
+   * cannot be passed without ticking the box.
    */
   import type { ImportPreset } from '../lib/settings';
 
@@ -299,32 +300,40 @@
       </div>
     </section>
 
-    <!-- 10 · Your responsibility -->
-    <section class="card risk" class:on={i === 9} aria-hidden={i !== 9}>
+    <!-- 10 · Community care: a short summary, the full terms one tap away -->
+    <section class="card care" class:on={i === 9} aria-hidden={i !== 9}>
       <div class="art small">
         <svg viewBox="0 0 240 110" aria-hidden="true">
-          {#each [0, 1, 2] as k}
-            <circle class="ripple" cx="120" cy="55" r="30" fill="none" stroke="var(--warn)" stroke-width="1.5" style="--k:{k}" />
+          {#each [[44, 30, -16], [192, 26, 14], [62, 84, 10], [178, 82, -12]] as [x, y, r], k}
+            <use class="float-paw" href="#paw" x={x - 8} y={y - 8} width="16" height="16" fill="var(--accent)" style="--k:{k}; --r:{r}deg" />
           {/each}
-          <g class="shield">
-            <path d="M120 22l28 10v20c0 18-12 30-28 36-16-6-28-18-28-36V32Z" fill="color-mix(in srgb, var(--warn) 18%, var(--card))" stroke="var(--warn)" stroke-width="2.5" stroke-linejoin="round" />
-            <path d="M120 40v20" stroke="var(--warn)" stroke-width="4" stroke-linecap="round" />
-            <circle cx="120" cy="70" r="2.6" fill="var(--warn)" />
+          <g class="heart">
+            <path d="M120 94C94 76 80 62 80 45a19 19 0 0 1 40-8 19 19 0 0 1 40 8c0 17-14 31-40 49Z" fill="color-mix(in srgb, var(--accent) 16%, var(--card))" stroke="var(--accent)" stroke-width="2.5" stroke-linejoin="round" />
+            <use href="#paw" x="107" y="40" width="26" height="26" fill="var(--accent)" />
           </g>
         </svg>
       </div>
-      <h2>Usala bajo tu responsabilidad</h2>
-      <ul class="rules">
-        <li>Misión Mascota es <b>software libre y abierto</b>, hecho por voluntarios. Se ofrece <b>tal cual, sin garantías</b> de ningún tipo.</li>
-        <li>No hay servidor ni moderadores: <b>nadie revisa</b> lo que se publica y nadie puede borrarlo de otros teléfonos.</li>
-        <li>Lo que compartas puede llegar a desconocidos y no se puede retirar.</li>
-        <li>Desconfiá de quien pida dinero o datos por adelantado. Para encontrarte con alguien, elegí un lugar público y andá con una persona de confianza.</li>
-        <li>Las comparaciones para revisar y los votos son sugerencias: <b>verificá siempre</b> antes de entregar o recibir un animal.</li>
-        <li>Tus casos viven en este navegador. Si borrás sus datos, se pierden: hacé un respaldo desde Ajustes.</li>
+      <h2>Una app hecha entre todos</h2>
+      <p>Misión Mascota es <b>software libre</b>, hecho por voluntarios. No hay empresa ni moderadores en el medio: cada persona cuida lo que comparte.</p>
+      <ul class="tips">
+        <li>Compartí solo los datos que quieras hacer públicos.</li>
+        <li>Verificá siempre antes de entregar o recibir un animal.</li>
+        <li>Hacé un respaldo desde Ajustes de vez en cuando.</li>
       </ul>
+      <details class="terms">
+        <summary>Leer los términos completos</summary>
+        <ul class="rules">
+          <li>Misión Mascota es <b>software libre y abierto</b>, hecho por voluntarios. Se ofrece <b>tal cual, sin garantías</b> de ningún tipo.</li>
+          <li>No hay servidor ni moderadores: <b>nadie revisa</b> lo que se publica y nadie puede borrarlo de otros teléfonos.</li>
+          <li>Lo que compartas puede llegar a desconocidos y no se puede retirar.</li>
+          <li>Desconfiá de quien pida dinero o datos por adelantado. Para encontrarte con alguien, elegí un lugar público y andá con una persona de confianza.</li>
+          <li>Las comparaciones para revisar y los votos son sugerencias: <b>verificá siempre</b> antes de entregar o recibir un animal.</li>
+          <li>Tus casos viven en este navegador. Si borrás sus datos, se pierden: hacé un respaldo desde Ajustes.</li>
+        </ul>
+      </details>
       <label class="agree">
         <input type="checkbox" bind:checked={agree} />
-        <span>Entiendo cómo funciona y acepto usar la app bajo mi propia responsabilidad.</span>
+        <span>Leí cómo funciona y acepto los términos.</span>
       </label>
     </section>
   </div>
@@ -394,7 +403,8 @@
   }
   .card:not(.on) > h2,
   .card:not(.on) > p,
-  .card:not(.on) > ul {
+  .card:not(.on) > ul,
+  .card:not(.on) > details {
     opacity: 0;
     transform: translateY(8px);
   }
@@ -446,7 +456,38 @@
     gap: 0.5rem;
   }
   .rules li {
+    font-size: 0.9rem;
+    color: var(--muted);
+  }
+  .tips {
+    list-style: none;
+    padding: 0;
+  }
+  .tips li {
+    position: relative;
+    padding-left: 1.5rem;
+    font-size: 0.95rem;
+  }
+  .tips li::before {
+    content: '';
+    position: absolute;
+    left: 0.15rem;
+    top: 0.3em;
+    width: 0.8rem;
+    height: 0.45rem;
+    border: solid var(--accent);
+    border-width: 0 0 2.5px 2.5px;
+    transform: rotate(-45deg);
+  }
+  .terms summary {
+    cursor: pointer;
+    color: var(--accent);
     font-size: 0.92rem;
+    font-weight: 600;
+    padding: 0.2rem 0;
+  }
+  .terms[open] summary {
+    margin-bottom: 0.5rem;
   }
   .presets {
     display: grid;
@@ -648,17 +689,13 @@
     animation: pull 4.5s ease-in-out infinite;
     animation-delay: calc(var(--k) * 1.5s);
   }
-  .ripple {
-    opacity: 0;
+  .float-paw {
+    opacity: 0.35;
     transform-box: fill-box;
     transform-origin: center;
-    animation: ripple 6s ease-out infinite;
-    animation-delay: calc(var(--k) * 2s);
-  }
-  .shield {
-    transform-box: fill-box;
-    transform-origin: center;
-    animation: breathe 6s ease-in-out infinite;
+    transform: rotate(var(--r));
+    animation: drift 7s ease-in-out infinite;
+    animation-delay: calc(var(--k) * -1.75s);
   }
 
   @keyframes float {
@@ -760,9 +797,8 @@
     15%, 75% { opacity: 1; }
     100% { opacity: 0; transform: translate(58px, 24px); }
   }
-  @keyframes ripple {
-    0% { opacity: 0.7; transform: scale(0.9); }
-    100% { opacity: 0; transform: scale(2.2); }
+  @keyframes drift {
+    50% { opacity: 0.6; transform: rotate(var(--r)) translateY(-5px); }
   }
 
   /* Reduced motion: no loops, every drawing in its most telling frame. */
@@ -773,7 +809,7 @@
     }
     .step, .drop, .badge { opacity: 1; }
     .drop { transform: translateY(var(--y)); }
-    .ring, .ripple, .packet, .copy, .swap, .pull { opacity: 0; }
+    .ring, .packet, .copy, .swap, .pull { opacity: 0; }
     .qr, .ok { opacity: 1; }
     .link { stroke-dashoffset: 0; }
     .hop { transform: translate(128px, 100px); }
