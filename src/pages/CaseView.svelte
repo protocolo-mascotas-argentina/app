@@ -14,6 +14,7 @@
   import CloseConfirm from '../components/CloseConfirm.svelte';
   import { asksAbout, beat } from '../lib/heartbeat';
   import { canPublish, closeOnSite } from '../lib/publish';
+  import { getSentSighting, type SentSighting } from '../lib/sightings';
   import { CHANNEL_TYPES, format, href, parse } from '../lib/contact';
   import { loadShots, type Shot } from '../lib/gallery';
   import QrShow from '../components/QrShow.svelte';
@@ -59,6 +60,16 @@
     return () => (live = false);
   });
   const missing = $derived(shots.filter((s) => !s.thumb).length);
+
+  // My seen case on misionmascota.org (lib/sightings.ts). Re-read when the case changes: sending follows a save.
+  let sent = $state<SentSighting | null>(null);
+  $effect(() => {
+    const cur = c;
+    let live = true;
+    if (!cur?.mine || cur.kind !== 'S') sent = null;
+    else void getSentSighting(cur.id).then((s) => live && (sent = s));
+    return () => (live = false);
+  });
 
   // Opening a case marks its matches as seen.
   $effect(() => {
@@ -321,6 +332,10 @@
 
   {#if c.mine}
     <CloseConfirm {c} bind:st={confirmClose} onconfirm={setStatus} />
+  {/if}
+
+  {#if c.mine && c.kind === 'S' && sent}
+    <p class="help">{sent.refused ? `misionmascota.org no tomó este avistaje: ${sent.refused}` : `Mandado a misionmascota.org como avistaje el ${new Date(sent.at).toLocaleDateString('es-AR', { dateStyle: 'short' })}.`}</p>
   {/if}
 
   {#if canPublish(c)}

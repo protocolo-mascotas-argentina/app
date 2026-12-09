@@ -48,6 +48,7 @@ export interface Publication extends SiteStatus {
 export interface SiteConfig {
   accepting: boolean;
   relay?: boolean; // the site carries knocks between phones (lib/relay.ts); missing on older sites
+  sightings?: boolean; // the site takes seen cases as sightings (lib/sightings.ts); missing on older sites
   terms_url: string;
   privacy_url: string;
 }
@@ -102,7 +103,7 @@ export function caseDocument(c: PetCase): Record<string, unknown> {
 }
 
 /** The exact text the site checks the signature against (AppCaseSignature::message). */
-export function signedMessage(action: 'submit' | 'close' | 'heartbeat' | 'relay-pull', au: string, t: number, fields: string[]): string {
+export function signedMessage(action: 'submit' | 'close' | 'heartbeat' | 'relay-pull' | 'sighting', au: string, t: number, fields: string[]): string {
   return [PREFIX, action, au, String(t), ...fields].join('\n');
 }
 
@@ -115,20 +116,20 @@ export async function sha256Hex(data: Uint8Array | string): Promise<string> {
   return toHex(new Uint8Array(await crypto.subtle.digest('SHA-256', copy)));
 }
 
-/** The best copy of each photo on this phone: HD where there is one. Up to MAX_PHOTOS. */
-async function photosOf(c: PetCase): Promise<Uint8Array[]> {
+/** The best copy of each photo on this phone: HD where there is one. Up to `max`. */
+export async function photosOf(c: PetCase, max = MAX_PHOTOS): Promise<Uint8Array[]> {
   const out: Uint8Array[] = [];
   const main = c.hd ?? c.photo;
   if (main) out.push(main);
   for (const g of c.gal ?? []) {
-    if (out.length >= MAX_PHOTOS) break;
+    if (out.length >= max) break;
     const bytes = (await getBlob(g.hd)) ?? (await getBlob(g.d));
     if (bytes) out.push(bytes);
   }
   return out;
 }
 
-const isWebp = (b: Uint8Array) => b.length > 12 && b[8] === 0x57 && b[9] === 0x45 && b[10] === 0x42 && b[11] === 0x50;
+export const isWebp = (b: Uint8Array) => b.length > 12 && b[8] === 0x57 && b[9] === 0x45 && b[10] === 0x42 && b[11] === 0x50;
 
 /** Reads the site's answer; a refusal becomes an Error carrying the site's own words. */
 async function answer(res: Response): Promise<SiteStatus & { token?: string }> {

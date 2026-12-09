@@ -16,6 +16,7 @@ import { dropLinkedImports, flushCloses } from './publish';
 import { askDue, flushHeartbeats, registerPeriodic } from './heartbeat';
 import { linkedImportIds } from './linked';
 import { syncRelay } from './relay';
+import { flushSightings } from './sightings';
 
 /** App-wide state. Cases live in IndexedDB; this is the in-memory view the screens read. */
 export const app = $state({
@@ -113,7 +114,7 @@ async function dropStaleBuild(): Promise<boolean> {
 
 /** Start-up never hangs silently: a blocked database, a slow start or an error each show a screen saying what to do. */
 export async function start() {
-  addEventListener('online', () => ((app.online = true), void autoImport(), void flushCloses(app.cases), void flushHeartbeats(app.cases), void relay()));
+  addEventListener('online', () => ((app.online = true), void autoImport(), void flushCloses(app.cases), void flushHeartbeats(app.cases), void relay(), void sightings()));
   // Back in the foreground: the weekly question, for phones whose service worker is not woken in the background,
   // and knocks waiting on misionmascota.org.
   document.addEventListener('visibilitychange', () => document.visibilityState === 'visible' && app.ready && (void askDue(app.cases), void relay()));
@@ -149,7 +150,7 @@ export async function start() {
   void navigator.storage?.persist?.();
   void runMatching().then(reload);
   setTimeout(() => void autoImport(), 3000); // after first paint, so start-up stays quick
-  if (app.online) setTimeout(() => void flushCloses(app.cases).then(() => flushHeartbeats(app.cases)).then(() => relay()), 5000); // closes and heartbeats made offline reach misionmascota.org
+  if (app.online) setTimeout(() => void flushCloses(app.cases).then(() => flushHeartbeats(app.cases)).then(() => relay()).then(() => sightings()), 5000); // closes and heartbeats made offline reach misionmascota.org
   setTimeout(() => void askDue(app.cases).then(() => registerPeriodic()), 6000); // the weekly question
   setInterval(() => document.visibilityState === 'visible' && void relay(), 5 * 60_000); // knocks on misionmascota.org while the app stays open
   // Without a built-in QR reader (iPhone), fetch the bundled one while idle so scanning works offline later.
@@ -162,6 +163,13 @@ export async function updateSettings(patch: Partial<Settings>) {
   await saveSettings(app.settings);
   if (patch.minScore != null) onDbChange(); // the worker stores matches from the new threshold up
   if (patch.relay) void relay(true); // just turned on: hand over what is waiting and fetch what arrived
+  if (patch.sightings) void sightings(); // just turned on: send the seen cases waiting
+}
+
+/** My seen cases to misionmascota.org as sightings, unless turned off in Ajustes or the site does not take them. */
+export async function sightings(cases: PetCase[] = app.cases) {
+  if (!app.ready || !app.settings.sightings) return 0;
+  return flushSightings(cases, app.settings.sightings);
 }
 
 /** Knocks through misionmascota.org, when this phone opted in (Ajustes) and the site carries them. Toasts what arrived. */

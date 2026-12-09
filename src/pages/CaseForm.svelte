@@ -3,7 +3,7 @@
   import Bytes from '../components/Bytes.svelte';
   import MapBox from '../components/MapBox.svelte';
   import { untrack } from 'svelte';
-  import { app, caseById, toast } from '../lib/app.svelte';
+  import { app, caseById, sightings, toast } from '../lib/app.svelte';
   import { putBlobs, putCase } from '../lib/db';
   import { loadShots, makeShot, type Shot } from '../lib/gallery';
   import { DAY, here, today } from '../lib/geo';
@@ -164,7 +164,9 @@
         src: 'me',
         rx: c.rx || now,
       };
-      await putCase(await signCase(draft));
+      const signed = await signCase(draft);
+      await putCase(signed);
+      if (signed.kind === 'S') void sightings([signed]); // to misionmascota.org as a sighting, unless off in Ajustes
       if (!existing && typeof Notification !== 'undefined' && Notification.permission === 'default') {
         void Notification.requestPermission().then((p) => p === 'granted' && registerPeriodic());
       }
@@ -404,6 +406,10 @@
         Necesita foto, {c.kind === 'L' ? 'nombre, sexo (no «No sé»), ' : ''}provincia, localidad y una descripción de al menos {STORY_MIN} letras.
       </p>
     </fieldset>
+  {/if}
+
+  {#if c.kind === 'S' && app.settings.sightings}
+    <p class="help">Con foto, también se manda a misionmascota.org como avistaje, sin tu nombre ni tus contactos, para compararlo con las mascotas perdidas de ahí. Se apaga en <a href="#/ajustes">Ajustes</a>.</p>
   {/if}
 
   {#if error}<p class="error">{error}</p>{/if}

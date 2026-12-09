@@ -28,6 +28,12 @@
     if (app.settings.relay && app.online) void siteConfig().then((c) => (relayStatus = c ? (c.relay ? 'on' : 'off') : ''));
   });
 
+  // Whether the site takes sightings now; asked only while sending them is on.
+  let sightStatus = $state<'' | 'on' | 'off'>('');
+  $effect(() => {
+    if (app.settings.sightings && app.online) void siteConfig().then((c) => (sightStatus = c ? (c.sightings ? 'on' : 'off') : ''));
+  });
+
   let blocked = $state<{ pk: string; info?: BlockedInfo }[]>([]);
 
   /** Newest first; keys blocked before the info was kept go last. */
@@ -157,6 +163,10 @@
       Tus avisos y respuestas pasan por el sitio, y la app busca ahí los tuyos cuando hay conexión: llegan aunque los teléfonos nunca se crucen. Van cifrados: el sitio no puede leer el mensaje ni el contacto, solo ve a qué caso y de qué teléfono. Apagado, viajan solo de teléfono a teléfono.
     </Toggle>
     {#if app.settings.relay && relayStatus === 'off'}<p class="help">misionmascota.org no está llevando avisos ahora: siguen viajando de teléfono a teléfono.</p>{/if}
+    <Toggle title="Avistajes a misionmascota.org" checked={app.settings.sightings} onchange={(on) => updateSettings({ sightings: on })}>
+      Cuando cargás un animal que viste, se manda al sitio con sus fotos y el lugar, para que el equipo lo compare con las mascotas perdidas publicadas ahí. No lleva tu nombre ni tus contactos. Se manda una vez, si tiene foto y es de las últimas 4 semanas. Apagado, queda solo en los teléfonos.
+    </Toggle>
+    {#if app.settings.sightings && sightStatus === 'off'}<p class="help">misionmascota.org no está recibiendo avistajes ahora: se mandan cuando vuelva a recibirlos.</p>{/if}
     <Toggle title="Importación automática" checked={app.settings.autoImport !== 'off'} onchange={(on) => setPreset(on ? 'small' : 'off')}>
       Trae casos públicos de misionmascota.org en segundo plano cuando hay conexión.
     </Toggle>
