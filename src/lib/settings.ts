@@ -20,6 +20,8 @@ export interface Settings {
   relay: boolean; // also pass knocks through misionmascota.org (lib/relay.ts); off = phone to phone only
   sightings: boolean; // send my seen cases to misionmascota.org as sightings (lib/sightings.ts)
   mapTiles: boolean; // draw OpenStreetMap tiles under the maps; off = dots on a plain ground, nothing fetched
+  volunteer: boolean; // volunteer mode (docs/roles.md): the only role that is chosen; family and keeper come from my cases
+  seekFor: string; // which of my open lost/found cases Home's list serves (lib/roles.ts): an id, 'all' for none, '' = auto
 }
 
 export type ImportPreset = 'off' | 'small' | 'big';
@@ -50,6 +52,8 @@ export const DEFAULTS: Settings = {
   relay: true,
   sightings: true,
   mapTiles: true,
+  volunteer: false,
+  seekFor: '',
 };
 
 export async function loadSettings(): Promise<Settings> {

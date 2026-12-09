@@ -3,7 +3,7 @@
   import Bytes from '../components/Bytes.svelte';
   import MapBox from '../components/MapBox.svelte';
   import { untrack } from 'svelte';
-  import { app, caseById, sightings, toast } from '../lib/app.svelte';
+  import { app, caseById, offerVolunteer, sightings, toast } from '../lib/app.svelte';
   import { putBlobs, putCase } from '../lib/db';
   import { loadShots, makeShot, type Shot } from '../lib/gallery';
   import { DAY, here, today } from '../lib/geo';
@@ -11,7 +11,7 @@
   import { makePhotos } from '../lib/image';
   import { ulid } from '../lib/ulid';
   import { signCase, MAX_EXTRA } from '../lib/wire';
-  import { back, go } from '../lib/router.svelte';
+  import { back, go, route } from '../lib/router.svelte';
   import {
     COAT, COLLAR_COLORS, COLOR_BY_HEX, colorsFor, dobForAge, EYE_COLORS, KIND, KIND_CAPTION, PATTERN, PROVINCES, SEX, SIZE,
     SIZES_FOR, SPECIES, TAIL, YNU_LABEL, agoText, longDate, yearsOld,
@@ -26,8 +26,10 @@
 
   // The page is re-created per id ({#key} in App), so reading id once is intended.
   const existing = untrack(() => (id ? caseById(id) : undefined));
+  // #/nuevo?tipo=F opens with the kind already picked (the intro's "¿Qué te trae?").
+  const preset = untrack(() => route.query.get('tipo'));
   const blank: PetCase = {
-    id: '', kind: 'L', st: 'A', sp: 'D', name: null, sex: 'U', size: null, coat: null, pat: null, colors: [],
+    id: '', kind: preset === 'F' || preset === 'S' ? preset : 'L', st: 'A', sp: 'D', name: null, sex: 'U', size: null, coat: null, pat: null, colors: [],
     breed: null, desc: null, date: today(), state: app.settings.area.state ?? null, city: null, zone: null,
     lat: null, lng: null, photo: null, pd: null, photoUrl: null, hd: null, hdd: null, hdUrl: null, ph: null, contact: null, url: null,
     v: 0, t: 0, exp: 0, au: app.pk, sig: null, hops: 0, src: 'me', mine: 1, watch: 0, rx: 0,
@@ -170,7 +172,8 @@
       if (!existing && typeof Notification !== 'undefined' && Notification.permission === 'default') {
         void Notification.requestPermission().then((p) => p === 'granted' && registerPeriodic());
       }
-      toast(existing ? 'Caso actualizado' : 'Caso guardado. Compartilo con otros teléfonos para que circule.');
+      if (!existing && signed.kind === 'S') offerVolunteer('¡Gracias por avisar!'); // seen is no role: offer the chosen one
+      else toast(existing ? 'Caso actualizado' : 'Caso guardado. Compartilo con otros teléfonos para que circule.');
       go(`caso/${encodeURIComponent(draft.id)}${siteOpen && publishToo && draft.kind !== 'S' ? '?publicar=1' : ''}`);
     } catch (err) {
       error = 'No se pudo guardar: ' + (err as Error).message;

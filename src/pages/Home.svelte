@@ -7,7 +7,8 @@
   import { app, isChecked, matchesOf, toggleChecked, updateSettings } from '../lib/app.svelte';
   import { activeCount, arrange, distanceOf, kmLabel, type ListPrefs } from '../lib/arrange';
   import { COLOR_BY_HEX, fold, KIND, SIZE } from '../lib/vocab';
-  import type { Kind, Species } from '../lib/types';
+  import { inScope, pickSeeker, scopeOf, seekers, SCOPE_KM, type ScopePart } from '../lib/roles';
+  import type { Kind, PetCase, Species } from '../lib/types';
 
   let kind = $state<Kind | ''>('');
   let sp = $state<Species | ''>('');
@@ -16,6 +17,47 @@
   const grid = $derived(app.settings.view === 'grid');
 
   const mine = $derived(app.cases.filter((c) => c.mine || c.watch));
+  // Roles (docs/roles.md): with an open lost or found case of mine, the list defaults to where the other side of
+  // its story would be. Each part of that scope is a removable tag; touching a kind or species chip drops that part.
+  const mySeekers = $derived(seekers(app.cases));
+  const seekId = $derived(pickSeeker(app.settings.seekFor, mySeekers, app.matches));
+  const seek = $derived(seekId ? (mySeekers.find((c) => c.id === seekId) ?? null) : null);
+  const scope = $derived(seek ? scopeOf(seek) : null);
+  let off = $state(new Set<ScopePart>());
+  const scoped = (p: ScopePart) => !!scope && !off.has(p);
+  const drop = (p: ScopePart) => (off = new Set([...off, p]));
+  $effect(() => {
+    // another case to look for (or none): its whole scope applies again, the chips start over
+    void seekId;
+    off = new Set();
+    kind = '';
+    sp = '';
+  });
+  const dm = (d: string) => `${+d.slice(8, 10)}/${+d.slice(5, 7)}`;
+  const seekLabel = (c: PetCase) => c.name || `${c.kind === 'L' ? 'Mi perdido' : 'Encontrado'} del ${dm(c.date)}`;
+  const scopeTags = $derived.by(() => {
+    if (!scope || !seek) return [];
+    const t: { label: string; part: ScopePart }[] = [];
+    if (scoped('kind')) t.push({ label: seek.kind === 'L' ? 'Encontrados y vistos' : 'Perdidos', part: 'kind' });
+    if (scoped('sp')) t.push({ label: scope.sp === 'D' ? 'Perros' : 'Gatos', part: 'sp' });
+    if (scoped('place') && (scope.at || scope.state)) t.push({ label: scope.at ? `A ${SCOPE_KM} km` : `En ${scope.state}`, part: 'place' });
+    if (scoped('date') && scope.since) t.push({ label: `Desde el ${dm(scope.since)}`, part: 'date' });
+    if (scoped('date') && scope.until) t.push({ label: `Hasta el ${dm(scope.until)}`, part: 'date' });
+    return t;
+  });
+  /** A chip lit by the scope counts as on; touching any chip hands that filter over to the chips. */
+  const kindOn = (k: Kind | '') => (k === '' ? kind === '' && !scoped('kind') : kind === k || (kind === '' && scoped('kind') && scope!.kinds.includes(k)));
+  const spOn = (x: Species) => sp === x || (sp === '' && scoped('sp') && scope!.sp === x);
+  function pickKind(k: Kind | '') {
+    const was = kind === k;
+    drop('kind');
+    kind = was ? '' : k;
+  }
+  function pickSp(x: Species) {
+    const was = spOn(x);
+    drop('sp');
+    sp = was ? '' : x;
+  }
   let sheet = $state(false);
   const prefs = $derived(app.settings.list);
   /** Where "near" measures from: the last asked location, else the zone set in Ajustes. */
@@ -32,6 +74,7 @@
         c.st === 'A' &&
         (!kind || c.kind === kind) &&
         (!sp || c.sp === sp) &&
+        (!scope || inScope(c, scope, off)) &&
         (!words.length || words.every((w) => fold([c.name, c.breed, c.city, c.zone, c.state, c.desc].join(' ')).includes(w))),
     );
     return arrange(base, prefs, origin);
@@ -59,7 +102,7 @@
   };
   $effect(() => {
     // back to the first page when filters change
-    void [kind, sp, q, prefs];
+    void [kind, sp, q, prefs, seekId, off];
     limit = 40;
   });
 </script>
@@ -84,15 +127,26 @@
 
 <section>
   <div class="filters">
+    {#if mySeekers.length}
+      <div class="chips seek" role="group" aria-label="Buscando para">
+        <span class="lbl">Buscando para</span>
+        {#each mySeekers as c (c.id)}
+          <button class:on={seekId === c.id} aria-pressed={seekId === c.id} onclick={() => updateSettings({ seekFor: c.id })}>
+            <i class="k{c.kind}"></i>{seekLabel(c)}
+          </button>
+        {/each}
+        <button class:on={!seekId} aria-pressed={!seekId} onclick={() => updateSettings({ seekFor: 'all' })}>{app.settings.volunteer ? 'Ayudar' : 'Todos'}</button>
+      </div>
+    {/if}
     <input type="search" placeholder="Buscar barrio, raza, nombre…" bind:value={q} aria-label="Buscar" />
     <div class="chips" role="group" aria-label="Tipo">
-      <button class:on={kind === ''} onclick={() => (kind = '')}>Todos</button>
+      <button class:on={kindOn('')} onclick={() => pickKind('')}>Todos</button>
       {#each ['L', 'F', 'S'] as const as k}
-        <button class:on={kind === k} onclick={() => (kind = kind === k ? '' : k)}>{KIND[k]}s</button>
+        <button class:on={kindOn(k)} onclick={() => pickKind(k)}>{KIND[k]}s</button>
       {/each}
       <span class="sep"></span>
-      <button class:on={sp === 'D'} onclick={() => (sp = sp === 'D' ? '' : 'D')}>Perros</button>
-      <button class:on={sp === 'C'} onclick={() => (sp = sp === 'C' ? '' : 'C')}>Gatos</button>
+      <button class:on={spOn('D')} onclick={() => pickSp('D')}>Perros</button>
+      <button class:on={spOn('C')} onclick={() => pickSp('C')}>Gatos</button>
     </div>
   </div>
 
@@ -119,8 +173,11 @@
         <ViewToggle />
       </div>
     </div>
-    {#if tags.length}
+    {#if tags.length || scopeTags.length}
       <div class="tags chips" aria-label="Orden y filtros aplicados">
+        {#each scopeTags as t (t.label)}
+          <button class="scope" onclick={() => drop(t.part)} aria-label="Quitar {t.label}">{t.label}<span aria-hidden="true">✕</span></button>
+        {/each}
         {#each tags as t (t.label)}
           <button onclick={() => clearTag(t.clear)} aria-label="Quitar {t.label}">
             {#if t.hex}<i style:background={t.hex}></i>{/if}{t.label}<span aria-hidden="true">✕</span>
@@ -143,6 +200,8 @@
     {/if}
     {#if !filtered.length && prefs.hideChecked && nChecked}
       <p class="none">Ya revisaste todos los casos de esta lista. <button class="link" onclick={() => updateSettings({ list: { ...prefs, hideChecked: false } })}>Mostrar revisados</button></p>
+    {:else if !filtered.length && scopeTags.length}
+      <p class="none">Todavía no hay casos que coincidan con lo que buscás. Te avisamos si aparece una comparación. <button class="link" onclick={() => updateSettings({ seekFor: 'all' })}>Ver todos los casos</button></p>
     {:else if !filtered.length && nActive}
       <p class="none">Ningún caso con estos filtros. <button class="link" onclick={() => (sheet = true)}>Cambiar filtros</button></p>
     {/if}
@@ -180,6 +239,36 @@
     overflow-x: auto;
     margin-top: 0.5rem;
     scrollbar-width: none;
+  }
+  .seek {
+    align-items: center;
+    margin: 0 0 0.5rem;
+  }
+  .seek .lbl {
+    flex: none;
+    color: var(--muted);
+    font-size: 0.8rem;
+  }
+  .seek button {
+    display: inline-flex;
+    align-items: center;
+    gap: 0.35rem;
+    white-space: nowrap;
+  }
+  .seek i {
+    width: 8px;
+    height: 8px;
+    border-radius: 50%;
+  }
+  .seek i.kL {
+    background: var(--lost);
+  }
+  .seek i.kF {
+    background: var(--found);
+  }
+  .tags button.scope {
+    background: color-mix(in srgb, var(--found) 10%, var(--card));
+    border-color: color-mix(in srgb, var(--found) 35%, var(--line));
   }
   .sep {
     flex: 0 0 1px;

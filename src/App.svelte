@@ -10,13 +10,16 @@
   import Intro from './components/Intro.svelte';
   import { app, dismissToast, setImportPreset, updateSettings } from './lib/app.svelte';
   import type { ImportPreset } from './lib/settings';
-  import { back, route } from './lib/router.svelte';
+  import { back, go, route } from './lib/router.svelte';
+  import type { Goal } from './lib/roles';
 
   // Shown once on first run, until its risks are accepted; #/intro replays it from Ajustes.
   const replay = $derived(route.name === 'intro');
-  async function introDone(preset: ImportPreset) {
+  async function introDone(preset: ImportPreset, goal: Goal) {
     if (!app.settings.introSeen) await updateSettings({ introSeen: Date.now() });
-    if (replay) back();
+    if (goal === 'help') await updateSettings({ volunteer: true });
+    if (goal && goal !== 'help') go(`nuevo?tipo=${goal}`); // straight to the case form, kind picked
+    else if (replay) back();
     if (preset !== app.settings.autoImport) void setImportPreset(preset); // may ask for the location
   }
 
@@ -56,7 +59,7 @@
       <button class="update" onclick={app.update}>Hay una versión nueva · Tocá para actualizar</button>
     {/if}
     {#if route.name === 'nuevo'}
-      <CaseForm />
+      {#key route.query.get('tipo')}<CaseForm />{/key}
     {:else if route.name === 'editar'}
       {#key route.arg}<CaseForm id={route.arg} />{/key}
     {:else if route.name === 'caso'}

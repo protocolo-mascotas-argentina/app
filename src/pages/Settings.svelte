@@ -141,6 +141,15 @@
 <header class="bar"><h1>Ajustes</h1></header>
 
 <section class="box">
+  <h2>Cómo usás la app</h2>
+  <div class="toggles">
+    <Toggle title="Modo voluntario" checked={app.settings.volunteer} onchange={(on) => updateSettings({ volunteer: on })}>
+      Para ayudar a familias y personas en tránsito: en Casos, «Ayudar» muestra todos los casos de tu zona. Si perdiste o encontraste una mascota, la app ya te muestra primero lo que te sirve, sin activar nada.
+    </Toggle>
+  </div>
+</section>
+
+<section class="box">
   <h2>Apariencia</h2>
   <div class="seg">
     {#each [['system', 'Sistema'], ['light', 'Claro'], ['dark', 'Oscuro']] as [v, label]}

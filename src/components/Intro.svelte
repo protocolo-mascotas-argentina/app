@@ -4,23 +4,33 @@
    * (cases live on phones, travel phone to phone, matching on the phone) and ask the person
    * to accept the terms of free software with no server and no moderation: a short friendly summary,
    * the full terms behind a tap. The second to last card offers a quick auto-import setup; the last
-   * cannot be passed without ticking the box.
+   * cannot be passed without ticking the box. Before those, "¿Qué te trae?" asks what brings the person here
+   * (docs/roles.md): their answer opens the case form with the kind picked, or turns volunteer mode on.
    */
   import type { ImportPreset } from '../lib/settings';
+  import type { Goal } from '../lib/roles';
 
   let {
     accepted = false,
     preset = 'off',
     ondone,
-  }: { accepted?: boolean; preset?: ImportPreset; ondone: (preset: ImportPreset) => void } = $props();
+  }: { accepted?: boolean; preset?: ImportPreset; ondone: (preset: ImportPreset, goal: Goal) => void } = $props();
 
-  const CARDS = 10;
+  const CARDS = 11;
   let track: HTMLDivElement;
   let i = $state(0);
   // svelte-ignore state_referenced_locally
   let agree = $state(accepted); // starts ticked when replayed from Ajustes
   // svelte-ignore state_referenced_locally
   let choice = $state<ImportPreset>(preset);
+  let goal = $state<Goal>('');
+  const GOALS: { v: Goal; t: string; d: string }[] = [
+    { v: 'L', t: 'Perdí mi mascota', d: 'Cargás su caso y te mostramos los animales encontrados y vistos que se le parecen.' },
+    { v: 'F', t: 'Encontré una', d: 'La tenés en tránsito: cargás el caso y te mostramos las familias que la buscan.' },
+    { v: 'S', t: 'Vi una suelta', d: 'No la pudiste llevar: avisás dónde y cuándo la viste, y ayudás a su familia.' },
+    { v: 'help', t: 'Quiero ayudar', d: 'Revisás casos de tu zona, votás comparaciones y seguís los casos que te importan.' },
+    { v: '', t: 'Solo estoy mirando', d: 'Podés cargar un caso o activar el modo voluntario cuando quieras.' },
+  ];
   const chain = [24, 82, 140, 198]; // card 5 phones, x of each
   const last = $derived(i === CARDS - 1);
   const nodes = [[30, 110], [78, 40], [128, 100], [178, 36], [214, 108]]; // card 3 network, same points as @keyframes hop
@@ -37,7 +47,7 @@
 
   function next() {
     if (!last) to(i + 1);
-    else if (agree) ondone(choice);
+    else if (agree) ondone(choice, goal);
   }
 
   function onkeydown(e: KeyboardEvent) {
@@ -271,8 +281,22 @@
       <p>Pensá bien antes de poner tu teléfono, tu dirección o fotos con datos personales. La ubicación se redondea, pero tus contactos públicos viajan tal cual. Los privados quedan en tu teléfono: quien te busque te manda un aviso por la app.</p>
     </section>
 
-    <!-- 9 · Quick auto-import setup -->
+    <!-- 9 · What brings you here: the role -->
     <section class="card" class:on={i === 8} aria-hidden={i !== 8}>
+      <h2>¿Qué te trae?</h2>
+      <p>Así te mostramos primero lo que más te sirve. Todo lo demás sigue a mano.</p>
+      <div class="presets" role="radiogroup" aria-label="Qué te trae">
+        {#each GOALS as g (g.v)}
+          <label class:on={goal === g.v}>
+            <input type="radio" bind:group={goal} value={g.v} />
+            <span><b>{g.t}</b><small>{g.d}</small></span>
+          </label>
+        {/each}
+      </div>
+    </section>
+
+    <!-- 10 · Quick auto-import setup -->
+    <section class="card" class:on={i === 9} aria-hidden={i !== 9}>
       <div class="art small">
         <svg viewBox="0 0 240 110" aria-hidden="true">
           <path d="M56 40a14 14 0 0 1 5-27 19 19 0 0 1 35 2 12 12 0 0 1 5 25Z" fill="var(--soft)" stroke="var(--muted)" stroke-width="2" />
@@ -300,8 +324,8 @@
       </div>
     </section>
 
-    <!-- 10 · Community care: a short summary, the full terms one tap away -->
-    <section class="card care" class:on={i === 9} aria-hidden={i !== 9}>
+    <!-- 11 · Community care: a short summary, the full terms one tap away -->
+    <section class="card care" class:on={i === 10} aria-hidden={i !== 10}>
       <div class="art small">
         <svg viewBox="0 0 240 110" aria-hidden="true">
           {#each [[44, 30, -16], [192, 26, 14], [62, 84, 10], [178, 82, -12]] as [x, y, r], k}

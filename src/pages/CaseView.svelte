@@ -20,7 +20,8 @@
   import QrShow from '../components/QrShow.svelte';
   import MapBox from '../components/MapBox.svelte';
   import { blur, BLUR_M, today } from '../lib/geo';
-  import { app, caseById, discardedOf, isChecked, setDiscarded, toast, toggleChecked } from '../lib/app.svelte';
+  import { app, caseById, discardedOf, isChecked, offerVolunteer, setDiscarded, toast, toggleChecked } from '../lib/app.svelte';
+  import { seekers } from '../lib/roles';
   import { db, deleteCase, putCase, changed } from '../lib/db';
   import { candidates, comparable, type Scored } from '../lib/match';
   import { matchOnline, saveMM, type OnlineMatch } from '../lib/mm';
@@ -118,8 +119,12 @@
 
   async function setStatus(st: 'A' | 'R' | 'I') {
     if (!c) return;
+    const id = c.id;
     await putCase(await signCase({ ...$state.snapshot(c), st, v: c.v + 1, t: Date.now() }));
-    toast(st === 'R' ? '¡Qué alegría! Al compartir, los demás teléfonos también lo van a ver como reunido.' : 'Caso actualizado');
+    const msg = st === 'R' ? '¡Qué alegría! Al compartir, los demás teléfonos también lo van a ver como reunido.' : 'Caso actualizado.';
+    // My last open lost/found case just closed: no role left, so offer the one that is chosen.
+    if (st !== 'A' && !seekers(app.cases).some((x) => x.id !== id)) offerVolunteer(msg);
+    else toast(msg);
     // The post on misionmascota.org follows; offline, it goes out when the phone reconnects.
     if (st !== 'A') {
       void closeOnSite(c.id, st).catch((e) =>

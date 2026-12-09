@@ -166,6 +166,18 @@ export async function updateSettings(patch: Partial<Settings>) {
   if (patch.sightings) void sightings(); // just turned on: send the seen cases waiting
 }
 
+/**
+ * Offers volunteer mode (docs/roles.md) with the toast that says msg: after a seen case, or when my last open lost or
+ * found case closes. Nothing when already a volunteer.
+ */
+export function offerVolunteer(msg: string) {
+  if (app.settings.volunteer) return toast(msg);
+  toast(`${msg} ¿Querés ayudar con otros casos?`, 9000, {
+    label: 'Quiero ayudar',
+    run: () => void updateSettings({ volunteer: true, seekFor: '' }).then(() => toast('Modo voluntario activado. Podés apagarlo en Ajustes.')),
+  });
+}
+
 /** My seen cases to misionmascota.org as sightings, unless turned off in Ajustes or the site does not take them. */
 export async function sightings(cases: PetCase[] = app.cases) {
   if (!app.ready || !app.settings.sightings) return 0;
