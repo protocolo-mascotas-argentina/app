@@ -12,7 +12,7 @@ vi.mock('../src/lib/identity', () => ({
   sign: async () => new Uint8Array([1]),
 }));
 
-const { flushSightings } = await import('../src/lib/sightings');
+const { flushSightings, resendSighting, RESEND_GAP } = await import('../src/lib/sightings');
 const { siteConfig } = await import('../src/lib/publish');
 
 const DAY = 86400000;
@@ -27,16 +27,19 @@ const seen = (id: string): PetCase => ({
 let sent: string[];
 let sightingsOn: boolean;
 let gate: Promise<void> | null;
+let reply: (() => Response) | null;
 
 beforeEach(() => {
   kv.clear();
   sent = [];
   sightingsOn = true;
   gate = null;
+  reply = null;
   vi.stubGlobal('navigator', { onLine: true });
   vi.stubGlobal('fetch', async (url: string, init?: RequestInit) => {
     if (url.endsWith('/app-cases/config')) return Response.json({ accepting: true, sightings: sightingsOn });
     if (gate) await gate;
+    if (reply) return reply();
     sent.push(JSON.parse((init!.body as FormData).get('case') as string).id);
     return Response.json({ id: sent.length }, { status: 201 });
   });
@@ -63,5 +66,44 @@ describe('flushing sightings', () => {
     sightingsOn = true;
     expect((await siteConfig(t + 60_000))?.sightings).toBe(false); // still fresh
     expect((await siteConfig(t + 11 * 60_000))?.sightings).toBe(true);
+  });
+
+  it('sends by hand once, then says it is already there without asking the site again', async () => {
+    const r1 = await resendSighting(seen('C'), true);
+    expect(r1).toMatchObject({ ok: true, already: false });
+    const r2 = await resendSighting(seen('C'), true);
+    expect(r2).toMatchObject({ ok: true, already: true });
+    expect(sent).toEqual(['C']);
+  });
+
+  it('waits a minute between tries by hand and returns every reason the site gives', async () => {
+    reply = () => Response.json({ message: 'x', errors: { photos: ['La foto es muy chica.'], 'case.date': ['Fecha inválida.'] } }, { status: 422 });
+    const t = Date.now();
+    const r1 = await resendSighting(seen('D'), true, t);
+    expect(r1).toEqual({ ok: false, reasons: ['La foto es muy chica.', 'Fecha inválida.'] });
+    const r2 = await resendSighting(seen('D'), true, t + 5_000);
+    expect(r2).toMatchObject({ ok: false, wait: 55 });
+    reply = null;
+    const r3 = await resendSighting(seen('D'), true, t + RESEND_GAP);
+    expect(r3).toMatchObject({ ok: true, already: false });
+  });
+
+  it('says what keeps a case from going, without asking the site', async () => {
+    const r = await resendSighting({ ...seen('E'), photo: null, lat: null, city: null }, true);
+    expect(r).toEqual({ ok: false, reasons: ['Agregá una foto del animal.', 'Marcá el lugar en el mapa o escribí la localidad.'] });
+    expect(await resendSighting(seen('E'), false)).toMatchObject({ ok: false });
+    expect(sent).toEqual([]);
+  });
+
+  it('waits for a flush on the same case instead of sending it twice', async () => {
+    let open!: () => void;
+    gate = new Promise((r) => (open = r));
+    const run = flushSightings([seen('F')], true);
+    await new Promise((r) => setTimeout(r, 0));
+    const byHand = resendSighting(seen('F'), true);
+    open();
+    await run;
+    expect(await byHand).toMatchObject({ ok: true, already: true });
+    expect(sent).toEqual(['F']);
   });
 });

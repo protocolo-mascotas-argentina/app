@@ -16,7 +16,7 @@
   import CloseConfirm from '../components/CloseConfirm.svelte';
   import { asksAbout, beat } from '../lib/heartbeat';
   import { canPublish, closeOnSite } from '../lib/publish';
-  import { getSentSighting, type SentSighting } from '../lib/sightings';
+  import { getSentSighting, resendSighting, type SentSighting } from '../lib/sightings';
   import { CHANNEL_TYPES, format, href, parse } from '../lib/contact';
   import { loadShots, type Shot } from '../lib/gallery';
   import QrShow from '../components/QrShow.svelte';
@@ -73,8 +73,32 @@
     let live = true;
     if (!cur?.mine || cur.kind !== 'S') sent = null;
     else void getSentSighting(cur.id).then((s) => live && (sent = s));
+    sendReasons = [];
     return () => (live = false);
   });
+
+  // Sending by hand, from here: the guards and the throttle are in resendSighting; this shows what it says.
+  let sending = $state(false);
+  let sendReasons = $state<string[]>([]);
+  async function resend() {
+    if (!c || sending) return;
+    const cur = c;
+    sending = true;
+    sendReasons = [];
+    try {
+      const r = await resendSighting(cur, app.settings.sightings);
+      if (c?.id !== cur.id) return;
+      if (r.ok) {
+        sent = r.sent;
+        toast(r.already ? 'Este avistaje ya estaba en misionmascota.org.' : 'Avistaje mandado a misionmascota.org.');
+      } else {
+        sendReasons = r.reasons;
+        sent = await getSentSighting(cur.id); // a refusal is kept there
+      }
+    } finally {
+      sending = false;
+    }
+  }
 
   // Opening a case marks its matches as seen.
   $effect(() => {
@@ -374,8 +398,24 @@
     <CloseConfirm {c} bind:st={confirmClose} onconfirm={setStatus} />
   {/if}
 
-  {#if c.mine && c.kind === 'S' && sent}
-    <p class="help">{sent.refused ? `misionmascota.org no tomó este avistaje: ${sent.refused}` : `Mandado a misionmascota.org como avistaje el ${new Date(sent.at).toLocaleDateString('es-AR', { dateStyle: 'short' })}.`}</p>
+  {#if c.mine && c.src === 'me' && c.kind === 'S'}
+    {#if sent && !sent.refused}
+      <p class="help">Mandado a misionmascota.org como avistaje el {new Date(sent.at).toLocaleDateString('es-AR', { dateStyle: 'short' })}.</p>
+    {:else}
+      {#if sent?.refused && !sendReasons.length}
+        <div class="help error" role="status">
+          misionmascota.org no tomó este avistaje:
+          <ul>{#each sent.reasons ?? [sent.refused] as r}<li>{r}</li>{/each}</ul>
+        </div>
+      {/if}
+      {#if sendReasons.length}
+        <div class="help error" role="alert">
+          No se pudo mandar a misionmascota.org:
+          <ul>{#each sendReasons as r}<li>{r}</li>{/each}</ul>
+        </div>
+      {/if}
+      <button class="btn wide" onclick={resend} disabled={sending}>{sending ? 'Mandando…' : sent?.refused ? 'Volver a mandar a misionmascota.org' : 'Mandar a misionmascota.org'}</button>
+    {/if}
   {/if}
 
   {#if canPublish(c)}

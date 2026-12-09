@@ -22,7 +22,15 @@ export interface SentSighting {
   id: number | null; // the sighting's number on the site
   at: number; // when the site took it, ms
   refused?: string | null; // the site's words when it refused this version
+  reasons?: string[]; // every reason the site gave for that refusal
   v?: number; // the case version it refused; a new version is tried again
+}
+
+/** Why sending failed, in words for the person: the site's own reasons, or ours. */
+export class SightingError extends Error {
+  constructor(public reasons: string[], public later = false) {
+    super(reasons[0] ?? 'No se pudo mandar.');
+  }
 }
 
 const key = (caseId: string) => `sight:${caseId}`;
@@ -31,9 +39,20 @@ export const getSentSighting = (caseId: string) => kvGet<SentSighting | null>(ke
 
 /** My open seen cases from the last weeks, with a photo and a place: what the site can use. */
 export function canReport(c: PetCase, now = Date.now()): boolean {
-  if (c.mine !== 1 || c.src !== 'me' || c.kind !== 'S' || c.st !== 'A' || c.exp <= now) return false;
-  if (!c.photo || (c.lat == null && !c.city?.trim())) return false;
-  return now - Date.parse(c.date) <= SEND_DAYS * DAY;
+  return !reportProblems(c, now).length;
+}
+
+/** What keeps this case from going to the site, in words; empty when it can go. */
+export function reportProblems(c: PetCase, now = Date.now()): string[] {
+  if (c.mine !== 1 || c.src !== 'me' || c.kind !== 'S') return ['Solo se mandan los avistajes cargados en este teléfono.'];
+  const out: string[] = [];
+  if (c.st !== 'A') out.push('El caso está cerrado.');
+  else if (c.exp <= now) out.push('El caso venció.');
+  if (!c.photo) out.push('Agregá una foto del animal.');
+  if (c.lat == null && !c.city?.trim()) out.push('Marcá el lugar en el mapa o escribí la localidad.');
+  const age = now - Date.parse(c.date);
+  if (!(age <= SEND_DAYS * DAY)) out.push(`La fecha del avistaje tiene que ser de los últimos ${SEND_DAYS} días.`);
+  return out;
 }
 
 /** Whether this case still has to go: never sent, or refused in an older version. */
@@ -71,15 +90,15 @@ export async function sendSighting(c: PetCase): Promise<SentSighting> {
   });
 
   const res = await fetch(`${MM_API}/app-sightings`, { method: 'POST', body: form, headers: { Accept: 'application/json' } });
-  if (res.status === 429) throw Object.assign(new Error('too many'), { later: true });
+  if (res.status === 429) throw new SightingError(['misionmascota.org recibió muchos envíos seguidos. Probá de nuevo en unos minutos.'], true);
   const body = await res.json().catch(() => null);
   if (!res.ok) {
-    const first = body?.errors ? (Object.values(body.errors as Record<string, string[]>)[0]?.[0] ?? null) : null;
+    const all = body?.errors ? Object.values(body.errors as Record<string, string[]>).flat().filter(Boolean) : [];
+    const reasons = all.length ? all : [body?.message || `misionmascota.org respondió con un error (HTTP ${res.status}).`];
     // A closed switch, a full daily cap or a clock off by minutes may change: try again later, not as a refusal.
-    if (body?.errors?.case || body?.errors?.sig || res.status >= 500) throw Object.assign(new Error(first ?? `HTTP ${res.status}`), { later: true });
-    const refused: SentSighting = { id: null, at: Date.now(), refused: first ?? body?.message ?? `HTTP ${res.status}`, v: c.v };
-    await kvSet(key(c.id), refused);
-    throw new Error(refused.refused!);
+    if (body?.errors?.case || body?.errors?.sig || res.status >= 500) throw new SightingError(reasons, true);
+    await kvSet(key(c.id), { id: null, at: Date.now(), refused: reasons[0], reasons, v: c.v } satisfies SentSighting);
+    throw new SightingError(reasons);
   }
   const sent: SentSighting = { id: body?.id ?? null, at: Date.now() };
   await kvSet(key(c.id), sent);
@@ -88,6 +107,7 @@ export async function sendSighting(c: PetCase): Promise<SentSighting> {
 
 let running: Promise<number> | null = null;
 const queued = new Map<string, PetCase>(); // asked for while a run was going: its own list may predate them
+let sending: Promise<unknown> | null = null; // a send by hand (resendSighting); a run waits for it
 
 /** One pass over these cases. `stop` when the site or the network says later: the rest wait for the next occasion. */
 async function sendSome(cases: PetCase[]): Promise<{ n: number; stop: boolean }> {
@@ -102,7 +122,7 @@ async function sendSome(cases: PetCase[]): Promise<{ n: number; stop: boolean }>
       await sendSighting(c);
       n++;
     } catch (e) {
-      if (e instanceof TypeError || (e as { later?: boolean }).later) return { n, stop: true }; // offline, busy or closed
+      if (e instanceof TypeError || (e as SightingError).later) return { n, stop: true }; // offline, busy or closed
       console.warn('sighting refused', c.id, e);
     }
   }
@@ -121,6 +141,7 @@ export function flushSightings(cases: PetCase[], wanted: boolean): Promise<numbe
     let n = 0;
     try {
       while (queued.size) {
+        if (sending) await sending;
         const batch = [...queued.values()];
         queued.clear();
         const r = await sendSome(batch);
@@ -136,4 +157,46 @@ export function flushSightings(cases: PetCase[], wanted: boolean): Promise<numbe
     return n;
   })();
   return running;
+}
+
+export const RESEND_GAP = 60_000; // one try by hand per case a minute: the site counts every send against a daily cap
+const tryKey = (caseId: string) => `sightTry:${caseId}`;
+
+export type ResendResult = { ok: true; sent: SentSighting; already: boolean } | { ok: false; reasons: string[]; wait?: number };
+
+/**
+ * Sends one case by hand, from its page, and says why when it cannot. Guards: a case the site already took is not
+ * sent again; one try a minute per case, kept in kv so reloading does not skip it; never alongside a running flush,
+ * which may be sending the same case.
+ */
+export async function resendSighting(c: PetCase, wanted: boolean, now?: number): Promise<ResendResult> {
+  if (!wanted) return { ok: false, reasons: ['El envío de avistajes está apagado en Ajustes → Funciones con internet.'] };
+  const problems = reportProblems(c, now);
+  if (problems.length) return { ok: false, reasons: problems };
+  while (running || sending) await (running ?? sending); // a run or another tap may be sending this very case
+  const job = resendNow(c, now ?? Date.now());
+  sending = job.catch(() => null).finally(() => (sending = null));
+  return job;
+}
+
+async function resendNow(c: PetCase, now: number): Promise<ResendResult> {
+  const prev = await getSentSighting(c.id);
+  if (prev && !prev.refused) return { ok: true, sent: prev, already: true };
+  const last = await kvGet<number>(tryKey(c.id), 0);
+  if (now - last < RESEND_GAP) {
+    const wait = Math.ceil((RESEND_GAP - (now - last)) / 1000);
+    return { ok: false, reasons: [`Esperá ${wait} segundos antes de volver a intentar.`], wait };
+  }
+  if (!navigator.onLine) return { ok: false, reasons: ['Sin conexión: se manda solo cuando vuelva internet.'] };
+  const cfg = await siteConfig();
+  if (!cfg) return { ok: false, reasons: ['No se pudo conectar con misionmascota.org. Probá más tarde.'] };
+  if (!cfg.sightings) return { ok: false, reasons: ['Por ahora misionmascota.org no está recibiendo avistajes desde la app.'] };
+  await kvSet(tryKey(c.id), now);
+  try {
+    return { ok: true, sent: await sendSighting(c), already: false };
+  } catch (e) {
+    if (e instanceof SightingError) return { ok: false, reasons: e.reasons };
+    if (e instanceof TypeError) return { ok: false, reasons: ['Sin conexión con misionmascota.org. Probá de nuevo en un rato.'] };
+    return { ok: false, reasons: [(e as Error).message || 'No se pudo mandar.'] };
+  }
 }
