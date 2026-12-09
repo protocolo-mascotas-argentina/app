@@ -3,6 +3,7 @@
   import { onMount } from 'svelte';
   import ChannelList from '../components/ChannelList.svelte';
   import MapBox from '../components/MapBox.svelte';
+  import Toggle from '../components/Toggle.svelte';
   import { app, caseById, checkedCount, setChannels, setImportPreset, toast, uncheckAll, updateSettings } from '../lib/app.svelte';
   import { here } from '../lib/geo';
   import { importMM, type ImportProgress } from '../lib/mm';
@@ -80,6 +81,12 @@
     }
   }
 
+  /** Auto-import presets also move the area; keep the zone editor in step. */
+  async function setPreset(p: ImportPreset) {
+    await setImportPreset(p);
+    area = { ...app.settings.area };
+  }
+
   async function runImport() {
     abort = new AbortController();
     importing = { page: 0, pages: 1, added: 0, updated: 0 };
@@ -136,10 +143,32 @@
   </div>
 </section>
 
-<section class="box">
-  <h2>Mapa</h2>
-  <label class="check"><input type="checkbox" checked={app.settings.mapTiles} onchange={(e) => updateSettings({ mapTiles: (e.target as HTMLInputElement).checked })} />
-    <span>Fondo del mapa<small>Las calles y lugares se bajan de los servidores de OpenStreetMap. Apagado, los mapas muestran solo los casos y tu zona, sin fondo, y no se pide nada a internet.</small></span></label>
+<section class="box" id="internet">
+  <h2>Funciones con internet</h2>
+  <p class="help">Los casos viajan de teléfono a teléfono sin ningún servidor. Estas funciones extra sí usan uno para mejorar la experiencia. Ninguna hace falta: apagadas, la app sigue funcionando.</p>
+  <div class="toggles">
+    <Toggle title="Fondo del mapa" checked={app.settings.mapTiles} onchange={(on) => updateSettings({ mapTiles: on })}>
+      Las calles y lugares se bajan de los servidores de OpenStreetMap. Apagado, los mapas muestran solo los casos y tu zona, sin fondo.
+    </Toggle>
+    <Toggle title="Conexión entre redes distintas" checked={app.settings.stun} onchange={(on) => updateSettings({ stun: on })}>
+      Usa un servidor público (STUN) solo para descubrir la dirección. Los casos nunca pasan por él. Apagado, la conexión directa funciona solo en la misma red wifi.
+    </Toggle>
+    <Toggle title="Avisos por misionmascota.org" checked={app.settings.relay} onchange={(on) => updateSettings({ relay: on })}>
+      Tus avisos y respuestas pasan por el sitio, y la app busca ahí los tuyos cuando hay conexión: llegan aunque los teléfonos nunca se crucen. Van cifrados: el sitio no puede leer el mensaje ni el contacto, solo ve a qué caso y de qué teléfono. Apagado, viajan solo de teléfono a teléfono.
+    </Toggle>
+    {#if app.settings.relay && relayStatus === 'off'}<p class="help">misionmascota.org no está llevando avisos ahora: siguen viajando de teléfono a teléfono.</p>{/if}
+    <Toggle title="Importación automática" checked={app.settings.autoImport !== 'off'} onchange={(on) => setPreset(on ? 'small' : 'off')}>
+      Trae casos públicos de misionmascota.org en segundo plano cuando hay conexión.
+    </Toggle>
+    {#if app.settings.autoImport !== 'off'}
+      <div class="seg">
+        <label class:on={app.settings.autoImport === 'small'}><input type="radio" name="autoimport" checked={app.settings.autoImport === 'small'} onchange={() => setPreset('small')} />Pequeña</label>
+        <label class:on={app.settings.autoImport === 'big'}><input type="radio" name="autoimport" checked={app.settings.autoImport === 'big'} onchange={() => setPreset('big')} />Grande</label>
+      </div>
+      <p class="help">{app.settings.autoImport === 'small' ? '30 km a tu alrededor, último mes, cada día. Gasta pocos datos.' : 'Todo el país, últimos 4 meses, cada 3 días. Más casos para llevar y compartir.'}</p>
+    {/if}
+  </div>
+  <p class="help">Importar a mano, publicar un caso en el sitio o buscar coincidencias ahí también usan internet, pero solo cuando los tocás.</p>
 </section>
 
 <section class="box">
@@ -206,13 +235,7 @@
 <section class="box">
   <h2>misionmascota.org</h2>
   <p class="help">Trae los casos públicos de tu zona de los últimos {app.settings.importDays} días. Después funcionan sin conexión y viajan a otros teléfonos cuando compartís. Última importación: {lastImport}.</p>
-  <label>Importación automática
-    <select value={app.settings.autoImport} onchange={async (e) => { await setImportPreset((e.target as HTMLSelectElement).value as ImportPreset); area = { ...app.settings.area }; }}>
-      <option value="off">Apagada</option>
-      <option value="small">Pequeña · 30 km, último mes, cada día</option>
-      <option value="big">Grande · todo el país, 4 meses, cada 3 días</option>
-    </select>
-  </label>
+  <p class="help">Importación automática: {app.settings.autoImport === 'off' ? 'apagada' : app.settings.autoImport === 'small' ? 'pequeña' : 'grande'}. Se cambia en <a href="#/ajustes" onclick={(e) => { e.preventDefault(); document.getElementById('internet')?.scrollIntoView({ behavior: 'smooth' }); }}>Funciones con internet</a>.</p>
   <label>Días hacia atrás
     <select value={app.settings.importDays} onchange={(e) => updateSettings({ importDays: +(e.target as HTMLSelectElement).value })}>
       {#each [15, 30, 60, 120] as d}<option value={d}>{d}</option>{/each}
@@ -236,15 +259,10 @@
 
 <section class="box">
   <h2>Compartir</h2>
-  <label class="check"><input type="checkbox" checked={app.settings.stun} onchange={(e) => updateSettings({ stun: (e.target as HTMLInputElement).checked })} />
-    <span>Conexión directa entre redes distintas<small>Usa un servidor público (STUN) solo para descubrir la dirección. Los casos nunca pasan por él.</small></span></label>
   <label class="check"><input type="checkbox" checked={app.settings.hdPhotos} onchange={(e) => setHd((e.target as HTMLInputElement).checked)} />
     <span>Fotos en alta calidad<small>Se reciben solo con conexión directa. Ocupan más lugar: desactivalo para liberar espacio (tus casos conservan las suyas).</small></span></label>
   <label class="check"><input type="checkbox" checked={app.settings.qrPhotos} onchange={(e) => updateSettings({ qrPhotos: (e.target as HTMLInputElement).checked })} />
     <span>Fotos chicas también por código QR<small>Más lento. Con conexión directa las fotos siempre viajan.</small></span></label>
-  <label class="check"><input type="checkbox" checked={app.settings.relay} onchange={(e) => updateSettings({ relay: (e.target as HTMLInputElement).checked })} />
-    <span>Avisos también por misionmascota.org<small>Tus avisos y respuestas pasan por el sitio, y la app busca ahí los tuyos cuando hay conexión: llegan aunque los teléfonos nunca se crucen. Van cifrados: el sitio no puede leer el mensaje ni el contacto, solo ve a qué caso y de qué teléfono. Apagado, viajan solo de teléfono a teléfono.</small></span></label>
-  {#if app.settings.relay && relayStatus === 'off'}<p class="help">misionmascota.org no está llevando avisos ahora: siguen viajando de teléfono a teléfono.</p>{/if}
   <label>Velocidad del código animado: {app.settings.fps} cuadros/s
     <input type="range" min="2" max="12" value={app.settings.fps} onchange={(e) => updateSettings({ fps: +(e.target as HTMLInputElement).value })} />
   </label>
@@ -303,6 +321,10 @@
     align-items: center;
     justify-content: space-between;
     gap: 0.6rem;
+  }
+  .toggles {
+    display: grid;
+    gap: 0.9rem;
   }
   .ch-head {
     display: flex;

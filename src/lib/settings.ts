@@ -46,7 +46,7 @@ export const DEFAULTS: Settings = {
   list: LIST_DEFAULTS,
   theme: 'system',
   minScore: 82,
-  relay: false,
+  relay: true,
   mapTiles: true,
 };
 
