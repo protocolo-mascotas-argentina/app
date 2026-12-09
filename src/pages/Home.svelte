@@ -4,7 +4,11 @@
   import ListSheet from '../components/ListSheet.svelte';
   import Swipe from '../components/Swipe.svelte';
   import HeartbeatAsk from '../components/HeartbeatAsk.svelte';
-  import { app, isChecked, matchesOf, toggleChecked, updateSettings } from '../lib/app.svelte';
+  import { app, isChecked, matchesOf, toast, toggleChecked, updateSettings } from '../lib/app.svelte';
+  import { needsHelp } from '../lib/needs';
+  import { MAX_WATCH, setWatch } from '../lib/follow';
+  import { interestOf } from '../lib/settings';
+  import { TRACK_ORDER, TRACK_STATUS } from '../lib/track';
   import { activeCount, arrange, distanceOf, kmLabel, type ListPrefs } from '../lib/arrange';
   import { COLOR_BY_HEX, fold, KIND, SIZE } from '../lib/vocab';
   import { inScope, pickSeeker, scopeOf, seekers, SCOPE_KM, type ScopePart } from '../lib/roles';
@@ -16,7 +20,14 @@
   let limit = $state(40);
   const grid = $derived(app.settings.view === 'grid');
 
-  const mine = $derived(app.cases.filter((c) => c.mine || c.watch));
+  const volunteer = $derived(app.settings.volunteer);
+  // A volunteer may follow up to 200 cases: those get their own page, Home keeps a summary of them.
+  const mine = $derived(app.cases.filter((c) => c.mine || (c.watch && !volunteer)));
+  const followed = $derived(app.cases.filter((c) => c.watch && !c.mine));
+  const followedSummary = $derived.by(() => {
+    const n = TRACK_ORDER.map((s) => [s, followed.filter((c) => app.track[c.id]?.s === s).length] as const).filter(([, k]) => k);
+    return n.map(([s, k]) => `${k} ${TRACK_STATUS[s].toLowerCase()}`).join(' · ');
+  });
   // Roles (docs/roles.md): with an open lost or found case of mine, the list defaults to where the other side of
   // its story would be. Each part of that scope is a removable tag; touching a kind or species chip drops that part.
   const mySeekers = $derived(seekers(app.cases));
@@ -82,6 +93,21 @@
   const nChecked = $derived(matching.reduce((n, c) => n + (c.id in app.checked ? 1 : 0), 0));
   const filtered = $derived(prefs.hideChecked ? matching.filter((c) => !(c.id in app.checked)) : matching);
   const nActive = $derived(activeCount(prefs));
+  // Volunteers helping (no case of theirs selected) see first the cases in their zone that most need a hand.
+  const needs = $derived(
+    volunteer && !seekId ? needsHelp(app.cases, app.matches, { area: interestOf(app.settings), checked: app.checked, track: app.track, min: app.settings.minScore }) : [],
+  );
+  let needLimit = $state(5);
+  const unfollowed = $derived(volunteer ? filtered.filter((c) => !c.watch) : []);
+  const room = $derived(Math.max(0, MAX_WATCH - followed.length));
+  async function followAll() {
+    const ids = await setWatch(unfollowed.slice(0, room).map((c) => c.id), true);
+    if (!ids.length) return toast(`Ya seguís ${MAX_WATCH} casos, el máximo.`);
+    toast(`Seguís ${ids.length} caso${ids.length === 1 ? '' : 's'} más${unfollowed.length > ids.length ? ` (llegaste al máximo de ${MAX_WATCH})` : ''}`, 6000, {
+      label: 'Deshacer',
+      run: () => void setWatch(ids, false),
+    });
+  }
   const ORDER_LABEL: Record<ListPrefs['by'], string> = { date: 'Más recientes', near: 'Más cerca', size: 'Más chicos', sizeDesc: 'Más grandes' };
   /** Removable summary of what the sheet changed, so it is clear why the list looks the way it does. */
   const tags = $derived.by(() => {
@@ -122,6 +148,28 @@
         <CaseCard {c} {grid} extra={m.length ? `${m.length} ${m.length > 1 ? 'comparaciones' : 'comparación'} para revisar · mejor ${m[0].score}%` : 'Sin comparaciones para revisar todavía'} />
       {/each}
     </div>
+  </section>
+{/if}
+
+{#if volunteer && followed.length}
+  <a class="followed" href="#/seguidos">
+    <span><b>Casos que seguís ({followed.length})</b>{#if followedSummary}<small>{followedSummary}</small>{/if}</span>
+    <span aria-hidden="true">›</span>
+  </a>
+{/if}
+
+{#if needs.length}
+  <section>
+    <h2>Necesitan ayuda</h2>
+    <p class="hint">En tu zona, los que más ganan con una mano. Deslizá a la derecha para marcarlo como revisado.</p>
+    <div class="cards" class:grid>
+      {#each needs.slice(0, needLimit) as x (x.c.id)}
+        <Swipe dir="right" label="Revisado" onswipe={() => toggleChecked(x.c.id)}>
+          <CaseCard c={x.c} {grid} extra={x.why.join(' · ')} />
+        </Swipe>
+      {/each}
+    </div>
+    {#if needs.length > needLimit}<button class="btn wide" onclick={() => (needLimit += 10)}>Ver más ({needs.length - needLimit})</button>{/if}
   </section>
 {/if}
 
@@ -185,6 +233,9 @@
         {/each}
       </div>
     {/if}
+    {#if unfollowed.length && room}
+      <button class="btn small followall" onclick={followAll}>Seguir {Math.min(unfollowed.length, room) === unfollowed.length ? 'todos' : 'los primeros'} ({Math.min(unfollowed.length, room)})</button>
+    {/if}
     {#if !nChecked && !Object.keys(app.checked).length && filtered.length}
       <p class="hint">Deslizá un caso a la derecha para marcarlo como revisado; deslizalo otra vez para desmarcarlo.</p>
     {/if}
@@ -239,6 +290,29 @@
     overflow-x: auto;
     margin-top: 0.5rem;
     scrollbar-width: none;
+  }
+  .followed {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 0.5rem;
+    padding: 0.7rem 0.9rem;
+    margin-bottom: 1rem;
+    border: 1px solid var(--line);
+    border-radius: 12px;
+    background: var(--card);
+    color: inherit;
+    text-decoration: none;
+  }
+  .followed span:first-child {
+    display: grid;
+    gap: 0.1rem;
+  }
+  .followed small {
+    color: var(--muted);
+  }
+  .followall {
+    margin: -0.2rem 0 0.6rem;
   }
   .seek {
     align-items: center;

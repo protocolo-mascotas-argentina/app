@@ -17,6 +17,9 @@ import { askDue, flushHeartbeats, registerPeriodic } from './heartbeat';
 import { linkedImportIds } from './linked';
 import { syncRelay } from './relay';
 import { flushSightings } from './sightings';
+import { loadTrack, NOTE_MAX, pruneTrack, saveTrack, type Track, type TrackStatus } from './track';
+import { runDigest, urgent } from './digest';
+import { setWatch, MAX_WATCH } from './follow';
 
 /** App-wide state. Cases live in IndexedDB; this is the in-memory view the screens read. */
 export const app = $state({
@@ -29,6 +32,7 @@ export const app = $state({
   channels: { pub: [], priv: [] } as Channels, // my contact channels
   settings: DEFAULTS as Settings,
   checked: {} as Checked, // cases I marked as already looked at, by id
+  track: {} as Track, // my status and note per followed case (volunteers), by id
   toast: '',
   toastAction: null as null | { label: string; run: () => void },
   update: null as null | (() => void),
@@ -117,12 +121,12 @@ export async function start() {
   addEventListener('online', () => ((app.online = true), void autoImport(), void flushCloses(app.cases), void flushHeartbeats(app.cases), void relay(), void sightings()));
   // Back in the foreground: the weekly question, for phones whose service worker is not woken in the background,
   // and knocks waiting on misionmascota.org.
-  document.addEventListener('visibilitychange', () => document.visibilityState === 'visible' && app.ready && (void askDue(app.cases), void relay()));
+  document.addEventListener('visibilitychange', () => document.visibilityState === 'visible' && app.ready && (void askDue(app.cases), void relay(), void digest()));
   addEventListener('offline', () => (app.online = false));
   addEventListener('mm-db-blocked', () => !app.ready && (app.fail = 'blocked'));
   const slow = setTimeout(() => !app.ready && !app.fail && (app.fail = 'slow'), 12000);
   try {
-    const [{ pk }, settings, channels, checked] = await Promise.all([identity(), loadSettings(), loadChannels(), loadChecked()]);
+    const [{ pk }, settings, channels, checked, track] = await Promise.all([identity(), loadSettings(), loadChannels(), loadChecked(), loadTrack()]);
     app.pk = pk;
     app.settings = settings;
     applyTheme(settings.theme);
@@ -135,6 +139,8 @@ export async function start() {
     await reload();
     app.checked = pruneChecked(checked, app.cases.map((c) => c.id));
     if (Object.keys(app.checked).length !== Object.keys(checked).length) await saveChecked(app.checked);
+    app.track = pruneTrack(track, app.cases.map((c) => c.id));
+    if (Object.keys(app.track).length !== Object.keys(track).length) await saveTrack(app.track);
   } catch (e) {
     if ((e as Error)?.name === 'VersionError' && (await dropStaleBuild())) return; // reloading
     app.fail = 'error';
@@ -152,6 +158,7 @@ export async function start() {
   setTimeout(() => void autoImport(), 3000); // after first paint, so start-up stays quick
   if (app.online) setTimeout(() => void flushCloses(app.cases).then(() => flushHeartbeats(app.cases)).then(() => relay()).then(() => sightings()), 5000); // closes and heartbeats made offline reach misionmascota.org
   setTimeout(() => void askDue(app.cases).then(() => registerPeriodic()), 6000); // the weekly question
+  setTimeout(() => void digest(), 8000); // a volunteer's daily summary
   setInterval(() => document.visibilityState === 'visible' && void relay(), 5 * 60_000); // knocks on misionmascota.org while the app stays open
   // Without a built-in QR reader (iPhone), fetch the bundled one while idle so scanning works offline later.
   if (!('BarcodeDetector' in globalThis)) setTimeout(() => import('./qrscan').then((m) => m.getDetector()), 4000);
@@ -176,6 +183,31 @@ export function offerVolunteer(msg: string) {
     label: 'Quiero ayudar',
     run: () => void updateSettings({ volunteer: true, seekFor: '' }).then(() => toast('Modo voluntario activado. Podés apagarlo en Ajustes.')),
   });
+}
+
+/** A volunteer's daily summary, when due (lib/digest.ts). Shown in the app too, since a notice may not be allowed. */
+export async function digest() {
+  if (!app.ready || !app.settings.volunteer) return;
+  const text = await runDigest(app.cases, interestOf(app.settings));
+  if (text) toast(`Resumen del día: ${text}`, 8000);
+}
+
+export const trackOf = (id: string) => app.track[id] ?? null;
+
+/**
+ * Sets my status and/or note on a case. A status also follows the case (within the cap), since tracking a case
+ * means hearing about its comparisons. Clearing both drops the entry.
+ */
+export async function setTrack(id: string, patch: { s?: TrackStatus | null; n?: string }) {
+  const prev = app.track[id] ?? { s: null, n: '', t: 0 };
+  const next = { s: patch.s !== undefined ? patch.s : prev.s, n: (patch.n ?? prev.n).slice(0, NOTE_MAX), t: Date.now() };
+  if (next.s || next.n) app.track[id] = next;
+  else delete app.track[id];
+  await saveTrack($state.snapshot(app.track));
+  const c = caseById(id);
+  if (patch.s && c && !c.mine && !c.watch && !(await setWatch([id], true)).length) {
+    toast(`Ya seguís ${MAX_WATCH} casos, el máximo. Dejá de seguir alguno para sumar este.`, 5000);
+  }
 }
 
 /** My seen cases to misionmascota.org as sightings, unless turned off in Ajustes or the site does not take them. */
@@ -280,8 +312,15 @@ export async function vote(x: string, y: string, val: Val) {
 /** Knocks and replies addressed to me that I have not opened yet. */
 export const unseenKnocks = (caseId?: string) =>
   app.knocks.filter((x) => !x.seen && (!caseId || x.c === caseId) && forMe(x, caseById(x.c), app.pk));
+/** The badge on Casos. A volunteer's followed cases count only when urgent: the rest goes to the daily summary. */
 export const unseenCount = () =>
-  app.matches.filter((m) => !m.seen && !m.no && ((m.rank ?? m.score) >= Math.max(70, app.settings.minScore) || (m.uo ?? 0) > 0)).length + unseenKnocks().length;
+  app.matches.filter(
+    (m) =>
+      !m.seen &&
+      !m.no &&
+      ((m.rank ?? m.score) >= Math.max(70, app.settings.minScore) || (m.uo ?? 0) > 0) &&
+      (!app.settings.volunteer || caseById(m.a)?.mine || urgent({ ...m, voted: (m.uo ?? 0) > 0 ? 1 : undefined })),
+  ).length + unseenKnocks().length;
 /** Candidates I discarded for one of my cases, by candidate id. */
 export const discardedOf = (id: string) => new Set(app.matches.filter((m) => m.a === id && m.no).map((m) => m.b));
 

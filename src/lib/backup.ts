@@ -8,11 +8,12 @@ import { allVotes, type Vote } from './votes';
 import { allKnocks, blockedInfo, blockedKeys, saveBlockedInfo, type BlockedInfo, type Knock } from './knocks';
 import { boxKey, importBoxKey } from './box';
 import { importChannels, loadChannels, saveChannels } from './contact';
+import { loadTrack, mergeTrack, saveTrack } from './track';
 
 /**
  * Whole phone in one file: cases with photos, settings and the signing key (so cases stay editable on a new phone),
  * plus the private side of contact: the box key that opens knocks, the knocks themselves, private channels and
- * blocked senders. Whoever holds the file can read all of it.
+ * blocked senders, and a volunteer's private notes and statuses. Whoever holds the file can read all of it.
  */
 export async function exportBackup(): Promise<Blob> {
   const cases = await allCases();
@@ -26,7 +27,8 @@ export async function exportBackup(): Promise<Blob> {
     }
   }
   const data = { app: 'mm-mobile', v: 1, at: Date.now(), identity: await exportIdentity(), settings: await kvGet('settings', {}), cases, blobs, votes: await allVotes(),
-    box: await boxKey(), channels: await loadChannels(), knocks: await allKnocks(), blocked: await blockedKeys(), blockedMeta: await blockedInfo() };
+    box: await boxKey(), channels: await loadChannels(), knocks: await allKnocks(), blocked: await blockedKeys(), blockedMeta: await blockedInfo(),
+    track: await loadTrack() };
   return new Blob([await pack(data)], { type: 'application/octet-stream' });
 }
 
@@ -98,6 +100,8 @@ export async function importBackup(file: Blob): Promise<{ cases: number; identit
     }
     await ktx.done;
   }
+  // My notes and statuses on followed cases: per case, the newer one stays. Read again at the next start.
+  if (data.track) await saveTrack(mergeTrack(await loadTrack(), data.track));
   if (n || nv || nk) changed();
   return { cases: n, identity: adopted };
 }

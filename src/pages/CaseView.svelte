@@ -20,7 +20,9 @@
   import QrShow from '../components/QrShow.svelte';
   import MapBox from '../components/MapBox.svelte';
   import { blur, BLUR_M, today } from '../lib/geo';
-  import { app, caseById, discardedOf, isChecked, offerVolunteer, setDiscarded, toast, toggleChecked } from '../lib/app.svelte';
+  import { app, caseById, discardedOf, isChecked, offerVolunteer, setDiscarded, setTrack, toast, toggleChecked, trackOf } from '../lib/app.svelte';
+  import { MAX_WATCH, setWatch } from '../lib/follow';
+  import { NOTE_MAX, TRACK_ORDER, TRACK_STATUS } from '../lib/track';
   import { seekers } from '../lib/roles';
   import { db, deleteCase, putCase, changed } from '../lib/db';
   import { candidates, comparable, type Scored } from '../lib/match';
@@ -138,8 +140,9 @@
 
   async function toggleWatch() {
     if (!c) return;
-    await putCase({ ...$state.snapshot(c), watch: c.watch ? 0 : 1 });
-    toast(c.watch ? 'Ya no lo seguís' : 'Lo seguís: te avisamos si aparece una comparación para revisar');
+    const on = !c.watch;
+    if (!(await setWatch([c.id], on)).length && on) return toast(`Ya seguís ${MAX_WATCH} casos, el máximo. Dejá de seguir alguno para sumar este.`, 5000);
+    toast(on ? 'Lo seguís: te avisamos si aparece una comparación para revisar' : 'Ya no lo seguís');
   }
 
   /** Share with a "follow this" hint (follow.ts): the other phone follows the case as soon as it gets it. */
@@ -334,6 +337,27 @@
     {/if}
     <button class="btn ghost" onclick={exportMeidam}>Exportar MEIDAM-AR</button>
   </div>
+
+  {#if !c.mine && (c.watch || app.settings.volunteer || trackOf(c.id))}
+    {@const tr = trackOf(c.id)}
+    <section class="track">
+      <h2>Mi seguimiento</h2>
+      <div class="chips" role="group" aria-label="Estado">
+        {#each TRACK_ORDER as s (s)}
+          <button class:on={tr?.s === s} aria-pressed={tr?.s === s} onclick={() => setTrack(c.id, { s: tr?.s === s ? null : s })}>{TRACK_STATUS[s]}</button>
+        {/each}
+      </div>
+      <textarea
+        rows="3"
+        maxlength={NOTE_MAX}
+        placeholder="Notas: con quién hablaste, qué falta…"
+        aria-label="Notas privadas"
+        value={tr?.n ?? ''}
+        onchange={(e) => setTrack(c.id, { n: (e.currentTarget as HTMLTextAreaElement).value.trim() })}
+      ></textarea>
+      <p class="help">Solo lo ves vos: no viaja con el caso. Va en el respaldo.{#if !c.watch} Elegir un estado también sigue el caso.{/if}</p>
+    </section>
+  {/if}
 
   {#if c.mine}
     <CloseConfirm {c} bind:st={confirmClose} onconfirm={setStatus} />
@@ -541,6 +565,24 @@
   }
   section {
     margin-bottom: 1.4rem;
+  }
+  .track {
+    display: grid;
+    gap: 0.5rem;
+  }
+  .track h2 {
+    margin: 0;
+  }
+  .track .chips {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 0.4rem;
+  }
+  .track textarea {
+    width: 100%;
+  }
+  .track .help {
+    margin: 0;
   }
   .online {
     display: flex;

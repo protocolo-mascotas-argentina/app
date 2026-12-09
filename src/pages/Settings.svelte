@@ -10,6 +10,7 @@
   import { interestOf, type ImportPreset } from '../lib/settings';
   import type { Theme } from '../lib/theme';
   import { exportBackup, importBackup } from '../lib/backup';
+  import { loadTrack } from '../lib/track';
   import { KIND, PROVINCES, SPECIES } from '../lib/vocab';
   import { db, changed } from '../lib/db';
   import { versionLabel } from '../lib/version';
@@ -129,6 +130,7 @@
     if (!file) return;
     try {
       const r = await importBackup(file);
+      app.track = await loadTrack(); // notes and statuses merged from the file
       toast(`Restaurados ${r.cases} casos${r.identity ? ' y tu identidad' : ''}`);
     } catch (err) {
       toast((err as Error).message, 5000);
@@ -144,7 +146,7 @@
   <h2>Cómo usás la app</h2>
   <div class="toggles">
     <Toggle title="Modo voluntario" checked={app.settings.volunteer} onchange={(on) => updateSettings({ volunteer: on })}>
-      Para ayudar a familias y personas en tránsito: en Casos, «Ayudar» muestra todos los casos de tu zona. Si perdiste o encontraste una mascota, la app ya te muestra primero lo que te sirve, sin activar nada.
+      Para ayudar a familias y personas en tránsito: en Casos ves primero los que necesitan ayuda en tu zona («Mi zona», más abajo), podés seguir hasta 200 casos con estado y notas propias, y las comparaciones de los que seguís llegan en un resumen diario (las muy fuertes, al momento). Si perdiste o encontraste una mascota, la app ya te muestra primero lo que te sirve, sin activar nada.
     </Toggle>
   </div>
 </section>

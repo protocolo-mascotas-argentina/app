@@ -38,6 +38,9 @@ checks, votes and tracks the cases they care about.
 - Bulk follow ("Seguir todos (N)") on a filtered list; cap 200 followed.
 - Incremental matching: re-score a followed case only when it or new candidates arrive.
 - Notifications: daily digest; immediate only for score ≥ 90 or another phone's "Puede ser" on a tracked case.
+  The digest goes out the first time the app runs after 9:00 (no background wake-up yet). The badge on Casos counts
+  only what would notify at once.
+- Done: `lib/needs.ts`, `lib/track.ts`, `lib/rematch.ts`, `lib/digest.ts`, `pages/Tracked.svelte` (`#/seguidos`).
 
 ## Phase 3: fostering
 

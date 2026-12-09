@@ -1,5 +1,7 @@
 import type { Fresh, MatchRow } from './types';
-import { getCase } from './db';
+import { getCase, kvGet } from './db';
+import { queueDigest, urgent } from './digest';
+import type { Settings } from './settings';
 import { KIND, SPECIES } from './vocab';
 
 let worker: Worker | null = null;
@@ -19,10 +21,22 @@ export function runMatching(): Promise<MatchRow[]> {
   });
 }
 
+/**
+ * Notices for fresh comparisons. A volunteer hears at once only about their own cases and urgent ones on cases they
+ * follow; the rest wait for the daily summary (lib/digest.ts).
+ */
 async function notify(fresh: Fresh[]) {
+  const volunteer = !!(await kvGet<Partial<Settings>>('settings', {})).volunteer;
+  const now: Fresh[] = [];
+  let later = 0;
+  for (const m of fresh) {
+    if (!volunteer || urgent(m) || (await getCase(m.a))?.mine) now.push(m);
+    else later++;
+  }
+  await queueDigest(later);
   if (typeof Notification === 'undefined' || Notification.permission !== 'granted') return;
   const reg = await navigator.serviceWorker?.getRegistration();
-  for (const m of fresh.slice(0, 3)) {
+  for (const m of now.slice(0, 3)) {
     const b = await getCase(m.b);
     if (!b) continue;
     const n = m.uo ?? 0;

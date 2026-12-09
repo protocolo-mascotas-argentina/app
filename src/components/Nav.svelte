@@ -9,7 +9,7 @@
     { href: 'sync', label: 'Compartir', d: 'M4 4h6v6H4zM14 4h6v6h-6zM4 14h6v6H4zM14 14h2v2h-2zM18 18h2v2h-2zM14 18h2M18 14h2' },
     { href: 'ajustes', label: 'Ajustes', d: 'M12 15a3 3 0 1 0 0-6 3 3 0 0 0 0 6ZM19 12l2-1-1-3-2 .3-1.4-1.4.3-2-3-1-1 2h-2l-1-2-3 1 .3 2L6 7.3 4 7 3 10l2 1v2l-2 1 1 3 2-.3 1.4 1.4-.3 2 3 1 1-2h2l1 2 3-1-.3-2 1.4-1.4 2 .3 1-3-2-1z' },
   ];
-  const active = (href: string) => (href === '' ? route.name === '' || route.name === 'caso' : route.name === href);
+  const active = (href: string) => (href === '' ? route.name === '' || route.name === 'caso' || route.name === 'seguidos' : route.name === href);
 </script>
 
 <nav>
