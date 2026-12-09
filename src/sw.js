@@ -24,7 +24,8 @@ self.addEventListener('message', (event) => {
 });
 
 // Files shared to the installed app (manifest share_target). Kept in their own cache, which updates never clear,
-// until the page reads them; then the page opens on the import screen.
+// until the page reads them; then the page opens on the import screen. A shared link (a post on Facebook, Instagram,
+// TikTok…) with no file opens the page that attaches it to one of my cases (pages/ShareLink.svelte), which cleans it.
 const INBOX = 'share-inbox';
 
 self.addEventListener('fetch', (event) => {
@@ -34,8 +35,11 @@ self.addEventListener('fetch', (event) => {
     event.respondWith(
       (async () => {
         let n = 0;
+        let shared = '';
         try {
           const form = await req.formData();
+          // Apps put the address in url, in text (often with words around it) or even in title.
+          shared = ['url', 'text', 'title'].map((k) => form.get(k)).filter((x) => typeof x === 'string' && x.trim()).join(' ').slice(0, 2000);
           const cache = await caches.open(INBOX);
           for (const f of form.getAll('file')) {
             if (typeof f === 'string') continue;
@@ -44,6 +48,7 @@ self.addEventListener('fetch', (event) => {
         } catch {
           /* nothing usable was shared */
         }
+        if (!n && shared) return Response.redirect(new URL(`./#/link?u=${encodeURIComponent(shared)}`, self.registration.scope).href, 303);
         return Response.redirect(new URL(`./#/sync?compartido=${n}`, self.registration.scope).href, 303);
       })(),
     );

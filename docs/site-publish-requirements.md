@@ -30,3 +30,15 @@ the keeper can foster the animal (YYYY-MM-DD), and `adopt`, set by the keeper wh
 family turn up. They travel phone to phone, signed apart from the case, and are **not** sent to
 `POST /api/v1/app-cases` today: the site has no field for them and MEIDAM-AR 0.3.0 defines none. When the site adds
 them, send both in the `case` JSON of found cases only, and treat `adopt` as the keeper's word, never inferred.
+
+## Future: links to other platforms (not sent yet)
+
+Any case on the phone may carry a links record (`wire.ts` `linksTuple`, `lib/links.ts`): up to 5 addresses of posts
+about the same case on Facebook, Instagram, TikTok, X, YouTube, Threads, a WhatsApp channel or any other https site,
+each in a clean form (https, main host, trackers dropped, at most 200 characters). Only the author sets them; they
+travel phone to phone, signed apart from the case, and are **not** sent to `POST /api/v1/app-cases` nor
+`POST /api/v1/app-sightings` today: the site has no field for them and MEIDAM-AR 0.3.0 defines none. When the site adds
+them, behind a `links: true` flag in `GET /api/v1/app-cases/config`, send the list as-is in the `case` JSON and show
+links to unknown hosts with their full address. Share buttons of Facebook and TikTok hand out redirect links
+(`facebook.com/share/p/…`, `vm.tiktok.com/…`) the phone cannot resolve; a site-side resolver could turn them into
+permalinks, which would make duplicate detection work across shares.

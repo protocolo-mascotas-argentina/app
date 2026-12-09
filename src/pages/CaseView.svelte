@@ -12,6 +12,9 @@
   import PublishToSite from '../components/PublishToSite.svelte';
   import HeartbeatAsk from '../components/HeartbeatAsk.svelte';
   import AdoptAsk from '../components/AdoptAsk.svelte';
+  import LinkChips from '../components/LinkChips.svelte';
+  import LinkEditor from '../components/LinkEditor.svelte';
+  import { sameLinkCases } from '../lib/links';
   import { keepLabel } from '../lib/foster';
   import CloseConfirm from '../components/CloseConfirm.svelte';
   import { asksAbout, beat } from '../lib/heartbeat';
@@ -22,7 +25,7 @@
   import QrShow from '../components/QrShow.svelte';
   import MapBox from '../components/MapBox.svelte';
   import { blur, BLUR_M, today } from '../lib/geo';
-  import { app, caseById, discardedOf, isChecked, offerVolunteer, setDiscarded, setTrack, toast, toggleChecked, trackOf } from '../lib/app.svelte';
+  import { app, caseById, discardedOf, isChecked, offerVolunteer, setDiscarded, setLinks, setTrack, toast, toggleChecked, trackOf } from '../lib/app.svelte';
   import { MAX_WATCH, setWatch } from '../lib/follow';
   import { NOTE_MAX, TRACK_ORDER, TRACK_STATUS } from '../lib/track';
   import { seekers } from '../lib/roles';
@@ -54,6 +57,26 @@
   let confirmDelete = $state(false);
   let confirmClose = $state<'R' | 'I' | null>(null);
   let zoom = $state<number | null>(null); // 0 = main photo, 1.. = gallery
+  // Same kind, same post elsewhere: likely the same animal posted twice (links.ts).
+  const dupes = $derived(c ? sameLinkCases(c, app.cases) : []);
+  // My case: links are added and removed right here, each change a new signed version.
+  let editLinks = $state(false);
+  // Saves run one after another, each on the newest version (the list reloads after a save), so two quick taps never
+  // sign two different cases with the same version.
+  let saving: Promise<unknown> = Promise.resolve();
+  let lastSaved: PetCase | null = null;
+  function saveLinks(list: string[]) {
+    saving = saving.then(async () => {
+      if (!c) return;
+      const cur = lastSaved?.id === c.id && lastSaved.v >= c.v ? lastSaved : c;
+      try {
+        lastSaved = await setLinks(cur, list);
+        toast('Links guardados. Viajan con el caso cuando lo compartas.');
+      } catch {
+        toast('No se pudieron guardar los links. Probá de nuevo.');
+      }
+    });
+  }
   let shots = $state<Shot[]>([]);
 
   // Gallery bytes come from the blobs store; reload when the case changes (new version or photos received).
@@ -337,6 +360,31 @@
         {/each}
       </ul>
     </div>
+  {/if}
+  {#if c.links?.length || (c.mine && c.src === 'me')}
+    <section class="links">
+      {#if c.links?.length}
+        <strong>También publicado en</strong>
+        <LinkChips links={c.links} />
+      {/if}
+      {#if c.mine && c.src === 'me'}
+        {#if editLinks}
+          {#key c.v}<LinkEditor links={[...(c.links ?? [])]} onchange={saveLinks} />{/key}
+          <button class="btn ghost small" onclick={() => (editLinks = false)}>Listo</button>
+        {:else}
+          <button class="btn small" onclick={() => (editLinks = true)}>{c.links?.length ? 'Editar links' : '+ Agregar link a Facebook, Instagram, TikTok…'}</button>
+        {/if}
+      {/if}
+    </section>
+  {/if}
+  {#if dupes.length}
+    <section class="dupes">
+      <strong>¿Duplicado?</strong>
+      <p class="help">{dupes.length === 1 ? 'Otro caso tiene' : `Otros ${dupes.length} casos tienen`} el mismo link: puede ser el mismo animal publicado dos veces.{c.mine ? ' Si es así, contactá a quien lo publicó.' : ''}</p>
+      <div class="cards">
+        {#each dupes as d (d.id)}<CaseCard c={d} />{/each}
+      </div>
+    </section>
   {/if}
   {#if c.mine && c.st === 'A' && !comparable(c)}
     <p class="incomplete">
@@ -691,6 +739,26 @@
   .share {
     display: grid;
     gap: 0.8rem;
+  }
+  .links {
+    display: grid;
+    gap: 0.5rem;
+    justify-items: start;
+    margin: 1rem 0;
+  }
+  .links :global(ul),
+  .links :global(.add),
+  .links :global(.offer) {
+    justify-self: stretch;
+  }
+  .dupes {
+    padding: 0.6rem 0.8rem;
+    border-left: 4px solid var(--warn);
+    border-radius: 10px;
+    background: var(--card);
+  }
+  .dupes .help {
+    margin: 0.2rem 0 0.5rem;
   }
   .contact ul {
     margin: 0.3rem 0 0;

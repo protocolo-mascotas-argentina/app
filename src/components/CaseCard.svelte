@@ -3,7 +3,8 @@
   import SexIcon from './SexIcon.svelte';
   import { KIND_TAG, SPECIES, SIZE, COLOR_BY_HEX, STATUS } from '../lib/vocab';
   import type { PetCase } from '../lib/types';
-  import { isChecked } from '../lib/app.svelte';
+  import { app, isChecked } from '../lib/app.svelte';
+  import { linkTags, sameLinkCases } from '../lib/links';
   import { fichaId } from '../lib/linked';
   import { keepSoon } from '../lib/foster';
   import { today } from '../lib/geo';
@@ -13,6 +14,8 @@
   const when = $derived(new Date(c.date + 'T12:00').toLocaleDateString('es-AR', { day: 'numeric', month: 'short' }));
   const mmn = $derived(fichaId(c.url));
   const checked = $derived(!c.mine && isChecked(c.id));
+  const tags = $derived(linkTags(c));
+  const dupe = $derived(sameLinkCases(c, app.cases).length > 0);
   const place = $derived([c.zone, c.city, c.state === 'Ciudad Autónoma de Buenos Aires' ? 'CABA' : c.state].filter(Boolean).slice(0, 2).join(', '));
 </script>
 
@@ -25,6 +28,7 @@
       {#if c.st !== 'A'}<span class="st">{STATUS[c.st]}</span>{/if}
       {#if c.kind === 'F' && c.st === 'A' && keepSoon(c, today())}<span class="st urgent" title="Quien lo cuida puede tenerlo poco tiempo más">Tránsito por vencer</span>{/if}
       {#if c.kind === 'F' && c.st === 'A' && c.adopt}<span class="st" title="Busca hogar si no aparece su familia">Busca hogar</span>{/if}
+      {#if dupe}<span class="st urgent" title="Otro caso del mismo tipo tiene el mismo link">¿Duplicado?</span>{/if}
       {#if checked}<span class="chk" title="Revisado"><svg viewBox="0 0 24 24" width="12" height="12" aria-hidden="true"><path d="M5 12.5l4.5 4.5L19 7.5" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round" /></svg>Revisado</span>{/if}
       {#if score != null}<span class="score">{score}%</span>{/if}
     </div>
@@ -34,6 +38,7 @@
         {#each c.colors as hex}<i style:background={hex} title={COLOR_BY_HEX.get(hex)?.name}></i>{/each}
       </span>
       {when}{place ? ` · ${place}` : ''}
+      {#if tags.length}<span class="lk" title="También publicado en otros sitios">{#each tags as t}<b>{t}</b>{/each}</span>{/if}
     </div>
     {#if extra}<div class="extra">{extra}</div>{/if}
   </div>
@@ -116,6 +121,19 @@
     height: 11px;
     border-radius: 50%;
     border: 1px solid rgb(0 0 0 / 0.25);
+  }
+  .lk {
+    display: inline-flex;
+    gap: 2px;
+    margin-left: 0.35rem;
+    vertical-align: 1px;
+  }
+  .lk b {
+    font-size: 0.6rem;
+    padding: 0 0.25rem;
+    border-radius: 4px;
+    background: var(--soft);
+    color: var(--text);
   }
   .score {
     margin-left: auto;

@@ -1,5 +1,6 @@
 <script lang="ts">
   import Photo from '../components/Photo.svelte';
+  import LinkEditor from '../components/LinkEditor.svelte';
   import Bytes from '../components/Bytes.svelte';
   import MapBox from '../components/MapBox.svelte';
   import { untrack } from 'svelte';
@@ -21,6 +22,7 @@
   import { siteConfig, STORY_MIN } from '../lib/publish';
   import { breedName, breedsFor, resolveBreed } from '../lib/breeds';
   import { comparable } from '../lib/match';
+  import { cleanLink } from '../lib/links';
 
   let { id = '' }: { id?: string } = $props();
 
@@ -28,6 +30,8 @@
   const existing = untrack(() => (id ? caseById(id) : undefined));
   // #/nuevo?tipo=F opens with the kind already picked (the intro's "¿Qué te trae?").
   const preset = untrack(() => route.query.get('tipo'));
+  // #/nuevo?link=… comes from a link shared from another app with no case to attach it to (pages/ShareLink.svelte).
+  const presetLink = untrack(() => cleanLink(route.query.get('link')));
   const blank: PetCase = {
     id: '', kind: preset === 'F' || preset === 'S' ? preset : 'L', st: 'A', sp: 'D', name: null, sex: 'U', size: null, coat: null, pat: null, colors: [],
     breed: null, desc: null, date: today(), state: app.settings.area.state ?? null, city: null, zone: null,
@@ -37,6 +41,7 @@
   let c = $state<PetCase>(existing ? { ...existing, colors: [...existing.colors] } : blank);
   // Sex has no default: a wrong M or F hides the real match (the engine rules out male against female), so it is
   // always a choice the person makes. An older case that never had to choose (incomplete, still "U") asks again.
+  let links = $state<string[]>(existing?.links ? [...existing.links] : presetLink ? [presetLink] : []);
   let sex = $state<Sex | null>(existing && !(existing.sex === 'U' && !comparable(existing)) ? existing.sex : null);
   // The date drives matching (which cases get compared, how far apart), so it is spelled out under the field and
   // flagged while a new case still has the "today" it started with, or when it is more than a month back.
@@ -155,6 +160,7 @@
         id: c.id || ulid(now),
         name: c.kind === 'L' ? clean(c.name) : null,
         breed: clean(c.breed), bid, desc: clean(c.desc), city: clean(c.city), zone: clean(c.zone), contact,
+        links: links.length ? [...links] : null,
         dob: age == null ? null : existing?.dob && yearsOld(existing.dob, c.date) === age ? existing.dob : dobForAge(age, c.date),
         eyes2: odd && c.eyes ? c.eyes2 ?? null : null,
         idtag: c.collar === 'Y' ? c.idtag ?? null : null,
@@ -397,6 +403,12 @@
       <label class="check"><input type="checkbox" checked={!!c.adopt} onchange={(e) => (c.adopt = e.currentTarget.checked ? 1 : null)} /><span>Busca hogar si no aparece su familia</span></label>
     </fieldset>
   {/if}
+
+  <fieldset>
+    <legend>También publicado en (opcional)</legend>
+    <LinkEditor bind:links />
+    <p class="help">Links a posts sobre este caso en Facebook, Instagram, TikTok u otro sitio. Viajan con el caso, así quien lo recibe puede ver comentarios y novedades ahí. Para tu perfil usá el contacto público.</p>
+  </fieldset>
 
   <fieldset>
     <legend>Contacto público (opcional)</legend>

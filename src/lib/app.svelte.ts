@@ -210,6 +210,16 @@ export async function setAdopt(c: PetCase, on: boolean) {
   await saveAdoptNo($state.snapshot(app.adoptNo));
 }
 
+/**
+ * Replaces the links of one of my cases (links.ts): a new signed version. Not a sign of life on its own: adding a
+ * link says nothing about whether the family still searches, so the expiry stays.
+ */
+export async function setLinks(c: PetCase, links: string[]): Promise<PetCase> {
+  const signed = await signCase({ ...$state.snapshot(c) as PetCase, links: links.length ? links : null, v: c.v + 1, t: Date.now() });
+  await putCase(signed);
+  return signed;
+}
+
 /** "Not yet" to "¿Busca hogar?": asked again in a month. */
 export async function declineAdopt(id: string) {
   app.adoptNo[id] = Date.now();

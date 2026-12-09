@@ -8,6 +8,7 @@
   import MapPage from './pages/MapPage.svelte';
   import Ranking from './pages/Ranking.svelte';
   import Tracked from './pages/Tracked.svelte';
+  import ShareLink from './pages/ShareLink.svelte';
   import Intro from './components/Intro.svelte';
   import { app, dismissToast, setImportPreset, updateSettings } from './lib/app.svelte';
   import type { ImportPreset } from './lib/settings';
@@ -73,6 +74,8 @@
       <Tracked />
     {:else if route.name === 'ranking'}
       <Ranking />
+    {:else if route.name === 'link'}
+      {#key route.query.get('u')}<ShareLink />{/key}
     {:else if route.name === 'ajustes'}
       <Settings />
     {:else}
