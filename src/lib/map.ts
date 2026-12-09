@@ -21,12 +21,13 @@ export function leaflet(): Promise<L> {
   ));
 }
 
-export function makeMap(L: L, el: HTMLElement): Leaflet.Map {
+/** tiles off: no background is fetched, the map shows only what is drawn on it. */
+export function makeMap(L: L, el: HTMLElement, tiles = true): Leaflet.Map {
   // Canvas draws hundreds of dots fast, and its tolerance widens the tap target of each one past its few pixels.
   const map = L.map(el, { renderer: L.canvas({ tolerance: 10 }), zoomControl: true, attributionControl: true, minZoom: 3, maxZoom: 18 });
   map.attributionControl.setPrefix('<a href="https://leafletjs.com" target="_blank" rel="noopener">Leaflet</a>');
   // crossOrigin: CORS responses can be cached by the service worker at their real size (opaque ones count as MBs).
-  L.tileLayer(TILES, { maxZoom: 19, crossOrigin: '', attribution: ATTRIBUTION }).addTo(map);
+  if (tiles) L.tileLayer(TILES, { maxZoom: 19, crossOrigin: '', attribution: ATTRIBUTION }).addTo(map);
   return map;
 }
 

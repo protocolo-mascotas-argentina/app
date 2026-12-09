@@ -137,6 +137,12 @@
 </section>
 
 <section class="box">
+  <h2>Mapa</h2>
+  <label class="check"><input type="checkbox" checked={app.settings.mapTiles} onchange={(e) => updateSettings({ mapTiles: (e.target as HTMLInputElement).checked })} />
+    <span>Fondo del mapa<small>Las calles y lugares se bajan de los servidores de OpenStreetMap. Apagado, los mapas muestran solo los casos y tu zona, sin fondo, y no se pide nada a internet.</small></span></label>
+</section>
+
+<section class="box">
   <h2>Casos revisados</h2>
   <p class="help">En la lista, deslizá un caso a la derecha para marcarlo como revisado: se ve más apagado y te lo salteás. Deslizalo otra vez para desmarcarlo.</p>
   <button class="btn" onclick={clearChecked} disabled={!checkedCount()}>{checkedCount() ? `Desmarcar todos (${checkedCount()})` : 'Ningún caso revisado'}</button>

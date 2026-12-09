@@ -18,6 +18,7 @@ export interface Settings {
   theme: Theme; // light, dark or follow the system
   minScore: number; // comparisons below this rank (%) are not shown nor counted
   relay: boolean; // also pass knocks through misionmascota.org (lib/relay.ts); off = phone to phone only
+  mapTiles: boolean; // draw OpenStreetMap tiles under the maps; off = dots on a plain ground, nothing fetched
 }
 
 export type ImportPreset = 'off' | 'small' | 'big';
@@ -46,6 +47,7 @@ export const DEFAULTS: Settings = {
   theme: 'system',
   minScore: 82,
   relay: false,
+  mapTiles: true,
 };
 
 export async function loadSettings(): Promise<Settings> {

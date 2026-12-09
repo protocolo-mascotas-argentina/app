@@ -52,10 +52,11 @@
     let alive = true;
     let m: Leaflet.Map | undefined;
     let ro: ResizeObserver | undefined;
+    const tiles = app.settings.mapTiles; // read here so switching it in Ajustes redraws the map
     leaflet().then(
       (L) => {
         if (!alive) return;
-        m = makeMap(L, el);
+        m = makeMap(L, el, tiles);
         const [v, s, p] = untrack(() => [view, spots, pick] as const);
         if (v) m.setView([v.lat, v.lng], v.zoom);
         else if (p) m.setView([p.lat, p.lng], 15);
@@ -145,6 +146,8 @@
   <div class="map" bind:this={el} role="region" aria-label={label}></div>
   {#if failed}
     <p class="note">No se pudo cargar el mapa.</p>
+  {:else if !app.settings.mapTiles}
+    <p class="note">Fondo del mapa apagado en Ajustes.</p>
   {:else if !app.online}
     <p class="note">Sin conexión: solo se ven las partes del mapa que ya se vieron.</p>
   {/if}
