@@ -9,7 +9,7 @@
   import { toFrames } from '../lib/frames';
   import { Inbox, Peer, rtcAvailable, sendAll } from '../lib/rtc';
   import { iceServers, interestOf } from '../lib/settings';
-  import { acceptBlobs, applyIncoming, blobBatches, dataMsg, delta, fitFile, hello, knocksFor, packBatches, readRequest, request, requestLink, reunionsForPeer, votesFor, wantList, REQUEST_PARAM, type Hello, type Msg, type Request } from '../lib/sync';
+  import { acceptBlobs, applyIncoming, blobBatches, dataMsg, delta, fitFile, carriesForPeer, hello, knocksFor, packBatches, readRequest, request, requestLink, reunionsForPeer, votesFor, wantList, REQUEST_PARAM, type Hello, type Msg, type Request } from '../lib/sync';
   import { runMatching } from '../lib/matcher';
   import { applyVotes, type Vote } from '../lib/votes';
   import { applyKnocks, notifyKnocks, type Knock } from '../lib/knocks';
@@ -20,6 +20,7 @@
   import { acceptReceipt, applyBundles, makeReceipt } from '../lib/receipts';
   import { applyReunions, QR_REUNIONS } from '../lib/reunions';
   import { applyAtts, attsFor } from '../lib/attest';
+  import { acceptOffer, applyCarries, makeOffer, QR_CARRIES, QR_OFFERS, type CarryWire } from '../lib/carries';
   import SyncSummary from '../components/SyncSummary.svelte';
   import type { Data } from '../lib/sync';
 
@@ -48,6 +49,7 @@
   let received = $state<Session[]>([]); // shown in the summary when done
   let metPk = $state(''); // the peer that proved its key: offer to name it when done
   let receiptSent = false; // my meeting receipt for the peer goes once, in the first message after its key proved itself
+  let carried: CarryWire[] = []; // carry receipts I completed in this sync, sent back to the giver (carries.ts)
 
   /** My receipt for the peer, the first time it is asked for after the peer proved its key (receipts.ts). */
   async function receiptOnce() {
@@ -77,11 +79,14 @@
     const kbytes = knocks.reduce((n, x) => n + 180 + x.box.length, 0);
     const tombs = await tombDelta(peerHello!.xb, QR_TOMBS);
     const ru = await reunionsForPeer(peerHello!, QR_REUNIONS);
-    const cases = await delta(peerHello!, { ...send, maxBytes: QR_BUDGET - 170 * votes.length - kbytes - 450 * tombs.length - 330 * ru.length - 2 * QR_ATT });
+    const cr = await carriesForPeer(peerHello!, QR_CARRIES);
+    const offers = peerHello!.cb ? 100 * QR_OFFERS : 0;
+    const cases = await delta(peerHello!, { ...send, maxBytes: QR_BUDGET - 170 * votes.length - kbytes - 450 * tombs.length - 330 * ru.length - 280 * cr.length - offers - 2 * QR_ATT });
     const ta = (await attsFor(cases.map((c) => c.au))).slice(0, 2); // ~420 B each
+    const co = peerHello!.cb ? await makeOffer(cases, peerHello!.pk, Date.now(), QR_OFFERS) : null;
     result.sent = cases.length;
     result.via = 'QR';
-    await show(dataMsg(cases, send, votes, knocks, { ps: myProof, tombs, mr: await receiptOnce(), ru, ta }));
+    await show(dataMsg(cases, send, votes, knocks, { ps: myProof, tombs, mr: await receiptOnce(), ru, ta, co, cr }));
   }
   const interest = () => interestOf(app.settings);
 
@@ -99,6 +104,7 @@
     received = [];
     metPk = '';
     receiptSent = false;
+    carried = [];
     step = 'start';
   }
   onDestroy(() => {
@@ -212,7 +218,9 @@
       const knocks = await knocksFor(peerHello!);
       const tombs = await tombDelta(peerHello!.xb);
       const ru = await reunionsForPeer(peerHello!);
-      await sendAll(ch, await packBatches(cases, send, undefined, votes, knocks, { ps: myProof, tombs, mr: await receiptOnce(), ru }), (sent, total) => (progress = total ? sent / total : 1));
+      const cr = await carriesForPeer(peerHello!);
+      const carryTo = peerHello!.cb ? peerHello!.pk : undefined;
+      await sendAll(ch, await packBatches(cases, send, undefined, votes, knocks, { ps: myProof, tombs, mr: await receiptOnce(), ru, cr, carryTo }), (sent, total) => (progress = total ? sent / total : 1));
       for (const raw of await inbox.next()) {
         const msg = (await unpack(raw)) as Msg;
         if (msg.t === 'd') await receive(msg);
@@ -238,13 +246,14 @@
     try {
       const want = await wantList(app.settings.hdPhotos);
       const mr = await receiptOnce(); // B's receipt for A goes here: B's batches left before A's proof arrived
-      await sendAll(ch, [await pack({ t: 'w', v: 1, d: want, ...(mr ? { mr } : {}) } satisfies Msg)]);
+      await sendAll(ch, [await pack({ t: 'w', v: 1, d: want, ...(mr ? { mr } : {}), ...(carried.length ? { cr: carried } : {}) } satisfies Msg)]);
       let theirs: unknown = [];
       for (const raw of await inbox.next()) {
         const msg = (await unpack(raw)) as Msg;
         if (msg.t === 'w') {
           theirs = msg.d;
           await takeReceipt(msg.mr);
+          await applyCarries(msg.cr);
         }
       }
       await sendAll(ch, await blobBatches(theirs), (sent, total) => (progress = total ? sent / total : 1));
@@ -277,6 +286,8 @@
     const wires = Array.isArray(msg.c) ? msg.c : [];
     const r = await applyIncoming(wires, app.pk, { hd: app.settings.hdPhotos, via: viaOf(rec) });
     rec.ids.push(...r.fresh);
+    // The giver's half of the carry receipts: signed back only for cases new to me, from the key that proved itself.
+    if (msg.co && rec.k === 'peer' && rec.p) carried.push(...(await acceptOffer(msg.co, r.fresh, rec.p)));
     result.got += r.added;
     result.upd += r.updated;
     result.bad += r.rejected;
@@ -289,6 +300,7 @@
     await applyBundles(msg.tb, app.pk); // after the cases: kept only for authors this phone now holds
     await applyReunions(msg.ru); // after the cases too: kept only for cases this phone holds
     await applyAtts(msg.ta, app.pk); // same: kept only for authors this phone holds
+    await applyCarries(msg.cr); // same: kept only for cases this phone holds
   }
 
   async function receiveOnly(msg: Data) {

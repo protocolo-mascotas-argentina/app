@@ -9,6 +9,7 @@
   import { loadTombs, tombsAbout } from '../lib/moderation';
   import { knownBy, loadMine } from '../lib/receipts';
   import { reunionsOf, rightVotes } from '../lib/reunions';
+  import { myTally } from '../lib/carries';
   import { attOf, type Att } from '../lib/attest';
   import { allVotes } from '../lib/votes';
   import PersonChip from '../components/PersonChip.svelte';
@@ -39,6 +40,7 @@
   let myReceipts = $state(0);
   let right = $state(0); // its "Puede ser" votes on pairs later confirmed by both sides
   const reunited = $derived(reunionsOf(pk, app.reunions).length);
+  const tally = $derived(me ? myTally(app.pk, app.carries) : { cases: 0, phones: 0 });
   let confirmBlock = $state(false);
   let confirmUndo = $state(false);
   let busy = $state(false);
@@ -119,6 +121,15 @@
       <p class="help">
         {myReceipts ? `${myReceipts} persona${myReceipts === 1 ? '' : 's'} firmaron que compartieron casos con vos en persona.` : 'Todavía nadie firmó que compartió casos con vos en persona.'}
         Viajan con tus casos por conexión directa y en archivos, y cuentan para quien conoce a esas personas.
+      </p>
+    </section>
+    <section class="box">
+      <h2>Casos que ayudaste a mover</h2>
+      <p class="help">
+        {tally.cases
+          ? `Llevaste ${tally.cases} caso${tally.cases === 1 ? '' : 's'} de misionmascota.org a ${tally.phones} teléfono${tally.phones === 1 ? '' : 's'} nuevo${tally.phones === 1 ? '' : 's'}.`
+          : 'Todavía no pasaste casos publicados en misionmascota.org a teléfonos que no los tuvieran.'}
+        Cada teléfono nuevo que recibe un caso en persona ayuda a que se vea más.
       </p>
     </section>
   {:else}

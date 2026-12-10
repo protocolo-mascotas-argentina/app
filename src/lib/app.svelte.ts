@@ -28,6 +28,7 @@ import { blockAuthor } from './provenance';
 import { enforceTombs, pullTombs } from './moderation';
 import { gcBundles } from './receipts';
 import { gcReunions, loadDeclined, loadReunions, type Reunion } from './reunions';
+import { gcCarries, loadCarries, type Carry } from './carries';
 import { fetchMyAtt, gcAtts } from './attest';
 
 /** App-wide state. Cases live in IndexedDB; this is the in-memory view the screens read. */
@@ -46,6 +47,7 @@ export const app = $state({
   contacts: {} as Contacts, // names, trust and validation I keep per key (contacts.ts)
   blocked: new Set() as Set<string>, // keys I blocked (knocks.ts, provenance.ts)
   reunions: [] as Reunion[], // co-signed reunion records held here (reunions.ts)
+  carries: [] as Carry[], // co-signed carry receipts held here (carries.ts)
   reunionNo: [] as string[], // pairs whose "¿confirmás?" I answered no
   toast: '',
   toastAction: null as null | { label: string; run: () => void },
@@ -74,8 +76,9 @@ export function dismissToast() {
 
 export async function reload() {
   const d = await db();
-  const [cases, matches, votes, knocks, contacts, blocked, reunions, reunionNo] = await Promise.all([allCases(), d.getAll('matches'), d.getAll('votes'), d.getAll('knocks'), loadContacts(), blockedKeys(), loadReunions(), loadDeclined()]);
+  const [cases, matches, votes, knocks, contacts, blocked, reunions, reunionNo, carries] = await Promise.all([allCases(), d.getAll('matches'), d.getAll('votes'), d.getAll('knocks'), loadContacts(), blockedKeys(), loadReunions(), loadDeclined(), loadCarries()]);
   app.reunions = reunions;
+  app.carries = carries;
   app.reunionNo = reunionNo;
   app.contacts = contacts;
   app.blocked = new Set(blocked);
@@ -159,6 +162,7 @@ export async function start() {
     const held = await allCases();
     await gcBundles(new Set(held.map((c) => c.au))).catch((e) => console.warn('bundle cleanup failed', e));
     await gcReunions(new Set(held.map((c) => c.id))).catch((e) => console.warn('reunion cleanup failed', e));
+    await gcCarries(new Set(held.map((c) => c.id))).catch((e) => console.warn('carry cleanup failed', e));
     await gcAtts(new Set(held.map((c) => c.au))).catch((e) => console.warn('attestation cleanup failed', e));
     await reload();
     app.checked = pruneChecked(checked, app.cases.map((c) => c.id));

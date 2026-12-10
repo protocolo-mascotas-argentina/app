@@ -13,6 +13,7 @@ import { loadContacts, mergeContacts, saveContacts } from './contacts';
 import { importProvenance, loadCarriers, loadDropped, loadSessions } from './provenance';
 import { loadMine, mergeMine } from './receipts';
 import { applyReunions, loadDeclined, loadReunionWires } from './reunions';
+import { applyCarries, loadCarryWires } from './carries';
 
 /**
  * Whole phone in one file: cases with photos, settings and the signing key (so cases stay editable on a new phone),
@@ -34,7 +35,7 @@ export async function exportBackup(): Promise<Blob> {
   const data = { app: 'mm-mobile', v: 1, at: Date.now(), identity: await exportIdentity(), settings: await kvGet('settings', {}), cases, blobs, votes: await allVotes(),
     box: await boxKey(), channels: await loadChannels(), knocks: await allKnocks(), blocked: await blockedKeys(), blockedMeta: await blockedInfo(),
     track: await loadTrack(), contacts: await loadContacts(), sessions: await loadSessions(), dropped: await loadDropped(), carriers: await loadCarriers(), receipts: await loadMine(),
-    reunions: Object.values(await loadReunionWires()), reunionNo: await loadDeclined() };
+    reunions: Object.values(await loadReunionWires()), reunionNo: await loadDeclined(), carryReceipts: Object.values(await loadCarryWires()) };
   return new Blob([await pack(data)], { type: 'application/octet-stream' });
 }
 
@@ -115,6 +116,7 @@ export async function importBackup(file: Blob): Promise<{ cases: number; identit
   // Receipts others signed about me: they name my key, so they only help if the backup's key is mine now.
   if (data.receipts) await kvSet('receipts', await mergeMine(await loadMine(), data.receipts, pk));
   await applyReunions(data.reunions); // checked again, after the cases they name
+  await applyCarries(data.carryReceipts); // same
   if (Array.isArray(data.reunionNo)) await kvSet('reunionNo', [...new Set([...(await loadDeclined()), ...data.reunionNo.filter((x: unknown) => typeof x === 'string')])].slice(-1000));
   if (n || nv || nk || data.contacts) changed();
   return { cases: n, identity: adopted };

@@ -15,6 +15,7 @@ import { isRemoved, tombBloom, tombIndex, type Tomb } from './moderation';
 import { bundlesFor, type Bundle, type ReceiptWire } from './receipts';
 import { reunionBloom, reunionDelta, type ReunionWire } from './reunions';
 import { attsFor, type Att } from './attest';
+import { carryBloom, carryDelta, makeOffer, type CarryOffer, type CarryWire } from './carries';
 import type { Via } from './types';
 
 /** First QR (A → B) and reply QR (B → A). */
@@ -33,6 +34,7 @@ export interface Hello {
   ps?: Uint8Array; // reply only: B's proof over A's nonce
   xb?: BloomData; // moderation tombstones this phone holds (moderation.ts); missing on older phones
   rb?: BloomData; // co-signed reunion records this phone holds (reunions.ts); missing on older phones
+  cb?: BloomData; // carry receipts this phone holds (carries.ts); missing on older phones
 }
 /** Cases (any direction, also a single shared case). */
 export interface Data {
@@ -48,6 +50,8 @@ export interface Data {
   tb?: Bundle[]; // authors' receipt bundles beside their cases; direct link and files only (receipts.ts)
   ru?: ReunionWire[]; // co-signed reunion records (reunions.ts); after the cases they name
   ta?: Att[]; // site attestations of the authors in this message, QR included (attest.ts)
+  co?: CarryOffer; // live sync: my half of the carry receipts for the site-linked cases in this message (carries.ts)
+  cr?: CarryWire[]; // complete carry receipts (carries.ts); after the cases they name
 }
 /** Direct connection, second round: photo digests this phone lacks. */
 export interface Want {
@@ -55,6 +59,7 @@ export interface Want {
   v: 1;
   d: Uint8Array[];
   mr?: ReceiptWire; // B's meeting receipt for A: B's case batches left before A's proof arrived (receipts.ts)
+  cr?: CarryWire[]; // carry receipts I completed in this sync, so the giver learns at once (carries.ts)
 }
 /** Answer to a Want: the bytes the sender holds. Each is checked against the digest that was asked for. */
 export interface Blobs {
@@ -78,6 +83,7 @@ export interface Request {
   kb?: BloomData;
   xb?: BloomData;
   rb?: BloomData;
+  cb?: BloomData;
 }
 export type Msg = Hello | Data | Want | Blobs | Request;
 export const MAX_WANT = 400;
@@ -91,7 +97,7 @@ export async function hello(
   const cases = await allCases();
   // Cases this phone undid go in the filter too, so peers stop offering them.
   const have = [...cases.map(haveKey), ...droppedKeys(await loadDropped())];
-  const h: Hello = { t, v: 1, pk: (await identity()).pk, i: interest, b: makeBloom(have), r: rtc, g: 1, vb: await voteBloom(), kb: await knockBloom(), xb: await tombBloom(), rb: await reunionBloom() };
+  const h: Hello = { t, v: 1, pk: (await identity()).pk, i: interest, b: makeBloom(have), r: rtc, g: 1, vb: await voteBloom(), kb: await knockBloom(), xb: await tombBloom(), rb: await reunionBloom(), cb: await carryBloom() };
   if (opts.hd === false) h.nh = 1;
   if (opts.n) h.n = opts.n;
   if (opts.ps) h.ps = opts.ps;
@@ -117,7 +123,7 @@ export async function readRequest(param: string): Promise<Request | null> {
     const b = m?.b;
     if (m?.t !== 'p' || m.v !== 1 || typeof m.pk !== 'string' || !b || !(b.b instanceof Uint8Array) || typeof b.m !== 'number') return null;
     const bloom = (x: { b?: unknown; m?: unknown } | undefined) => (x?.b instanceof Uint8Array && typeof x.m === 'number' ? { ...x, b: own(x.b) } as BloomData : undefined);
-    return { ...m, b: { ...b, b: own(b.b) }, vb: bloom(m.vb), kb: bloom(m.kb), xb: bloom(m.xb), rb: bloom(m.rb) } as Request;
+    return { ...m, b: { ...b, b: own(b.b) }, vb: bloom(m.vb), kb: bloom(m.kb), xb: bloom(m.xb), rb: bloom(m.rb), cb: bloom(m.cb) } as Request;
   } catch {
     return null;
   }
@@ -172,13 +178,18 @@ export function reunionsForPeer(peer: { rb?: BloomData; i: Interest | null }, li
   return reunionDelta(peer.rb, (c) => relevant(c, peer.i), limit);
 }
 
+/** Carry receipts the peer lacks on cases in its area. Empty for phones that do not understand them. */
+export function carriesForPeer(peer: { cb?: BloomData; i: Interest | null }, limit?: number): Promise<CarryWire[]> {
+  return carryDelta(peer.cb, (c) => relevant(c, peer.i), limit);
+}
+
 /** Knocks the peer lacks on cases in its area. Empty for phones that do not understand knocks. */
 export function knocksFor(peer: { kb?: BloomData; i: Interest | null }, limit?: number): Promise<Knock[]> {
   return knockDelta(peer.kb, (c) => relevant(c, peer.i), limit);
 }
 
 /** What else a data message may carry (provenance, moderation, receipts). */
-export type Extra = { ps?: Uint8Array; tombs?: Tomb[]; mr?: ReceiptWire; tb?: Bundle[]; ru?: ReunionWire[]; ta?: Att[] };
+export type Extra = { ps?: Uint8Array; tombs?: Tomb[]; mr?: ReceiptWire; tb?: Bundle[]; ru?: ReunionWire[]; ta?: Att[]; co?: CarryOffer | null; cr?: CarryWire[]; carryTo?: string };
 
 export function dataMsg(cases: PetCase[], send: Send, votes: Vote[] = [], knocks: Knock[] = [], extra: Extra = {}): Data {
   const m: Data = { t: 'd', v: 1, c: cases.map((c) => toWire(c, { photo: send.photos, hd: send.hd })) };
@@ -190,12 +201,15 @@ export function dataMsg(cases: PetCase[], send: Send, votes: Vote[] = [], knocks
   if (extra.tb?.length) m.tb = extra.tb;
   if (extra.ru?.length) m.ru = extra.ru;
   if (extra.ta?.length) m.ta = extra.ta;
+  if (extra.co) m.co = extra.co;
+  if (extra.cr?.length) m.cr = extra.cr;
   return m;
 }
 
 /**
  * Packs cases for the data channel, ~256 KB per message (the channel splits big messages itself). Each batch carries
- * the receipt bundles of its authors (direct link only, so always here); the proof and my receipt ride in every batch.
+ * the receipt bundles of its authors (direct link only, so always here) and, with `carryTo`, my half of the carry
+ * receipts for its site-linked cases; the proof and my receipt ride in every batch.
  */
 export async function packBatches(cases: PetCase[], send: Send, maxBytes = 256 * 1024, votes: Vote[] = [], knocks: Knock[] = [], extra: Extra = {}): Promise<Uint8Array[]> {
   const out: Uint8Array[] = [];
@@ -206,7 +220,8 @@ export async function packBatches(cases: PetCase[], send: Send, maxBytes = 256 *
   let size = 0;
   const flush = async () => {
     const authors = batch.map((c) => c.au);
-    out.push(await pack(dataMsg(batch, send, [], [], { ps, mr, tb: await bundlesFor(authors), ta: await attsFor(authors) })));
+    const co = extra.carryTo ? await makeOffer(batch, extra.carryTo) : null; // only to a peer that understands carries
+    out.push(await pack(dataMsg(batch, send, [], [], { ps, mr, tb: await bundlesFor(authors), ta: await attsFor(authors), co })));
   };
   for (const c of cases) {
     const s = 300 + (send.photos ? (c.photo?.length ?? 0) : 0) + (send.hd ? (c.hd?.length ?? 0) : 0);
@@ -225,6 +240,8 @@ export async function packBatches(cases: PetCase[], send: Send, maxBytes = 256 *
   for (let i = 0; i < knocks.length; i += 200) out.push(await pack(dataMsg([], send, [], knocks.slice(i, i + 200))));
   const ru = extra.ru ?? [];
   for (let i = 0; i < ru.length; i += 500) out.push(await pack(dataMsg([], send, [], [], { ru: ru.slice(i, i + 500) })));
+  const cr = extra.cr ?? [];
+  for (let i = 0; i < cr.length; i += 1000) out.push(await pack(dataMsg([], send, [], [], { cr: cr.slice(i, i + 1000) })));
   return out;
 }
 

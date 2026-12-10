@@ -45,6 +45,7 @@
   import { signCase, MM_AUTHOR } from '../lib/wire';
   import { back, go, route } from '../lib/router.svelte';
   import type { PetCase } from '../lib/types';
+  import { reachOf, sitePetId } from '../lib/carries';
   import { COAT, COLLAR_BY_HEX, COLOR_BY_HEX, EYE_BY_HEX, KIND, KIND_TAG, KIND_VERB, PATTERN, SEX, SIZE, SPECIES, STATUS, TAIL, YNU_LABEL, agoText, longDate, reasonEs, yearsOld } from '../lib/vocab';
 
   let { id }: { id: string } = $props();
@@ -329,6 +330,15 @@
     {/if}
   </section>
 
+  {#if c.mine && sitePetId(c) !== null}
+    {@const reach = reachOf(c.id, app.carries)}
+    <p class="help">
+      {reach
+        ? `Tu caso llegó en persona a ${reach} teléfono${reach === 1 ? '' : 's'} que no lo tenía${reach === 1 ? '' : 'n'}, que sepas.`
+        : 'Todavía no sabés de teléfonos que lo hayan recibido en persona.'}
+      Compartilo de teléfono a teléfono: así llega a más gente.
+    </p>
+  {/if}
   {#if c.mine}
     {#key c.id}<HeartbeatAsk {c} focus={latido === '1' || latido === 'no'} onclose={close} />{/key}
     <AdoptAsk {c} />
