@@ -92,7 +92,8 @@
   }
 
   onMount(async () => {
-    if (!(await loadStaff())) {
+    const link = await loadStaff();
+    if (!link || link.staff === false) {
       go('ajustes');
       return;
     }

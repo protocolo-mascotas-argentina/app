@@ -1,11 +1,12 @@
 /**
- * Staff link (docs/staff.md): a misionmascota.org staff member links this phone to their account, for the app's staff
- * tools. Linking makes a second Ed25519 key, made non-extractable so it never leaves this browser: it is not in backups
- * (backup.ts exports only the phone key), case files or syncs. The phone key that signs cases is never linked.
+ * Account link (docs/staff.md): anyone with a misionmascota.org account links this phone. Started as staff-only, hence
+ * the names. Linking makes a second Ed25519 key, non-extractable so it never leaves this browser: it is not in backups
+ * (backup.ts exports only the phone key), case files or syncs.
  *
- * The person asks for a code in Mi cuenta → Teléfonos del equipo on the site and types it here with a name for the
- * phone. Every request after that is signed with the staff key (publish.ts `signedMessage`), and the site checks the
- * account's permissions each time, so losing them there stops this phone too. No token is kept.
+ * The person asks for a code in Mi cuenta → App del teléfono on the site and types it here with a name for the phone.
+ * The key then co-signs sightings (sightings.ts), which go out without the review window while the account qualifies,
+ * credited to it; the site then knows this phone's sightings are the account's. Staff also get Revisión, every request
+ * checked against the account's permissions at that moment. No token is kept.
  *
  * The site's half is App\Services\MobileApp\AppStaff.
  */
@@ -21,6 +22,18 @@ export interface StaffLink {
   name: string; // this phone, as named when linking
   user: string; // the account's name on the site
   at: number; // linked, ms
+  staff?: boolean; // the account may review sightings; missing on links made before accounts could link (all staff)
+  skips?: boolean; // its sightings go out without the review window now
+  whyNot?: string | null; // why they don't, in the site's words
+}
+
+/** What the site says about the account behind a link (AppStaff::describe). */
+function facts(body: Record<string, unknown>): Pick<StaffLink, 'staff' | 'skips' | 'whyNot'> {
+  return {
+    staff: body.staff === undefined ? undefined : !!body.staff,
+    skips: body.skips_review === undefined ? undefined : !!body.skips_review,
+    whyNot: typeof body.why_not === 'string' ? body.why_not : null,
+  };
 }
 
 /** Why the site said no, in words for the person; `gone` when the link no longer stands and was forgotten. */
@@ -76,7 +89,7 @@ export async function linkStaff(code: string, name: string): Promise<StaffLink> 
   const pk = toB64url(new Uint8Array(await crypto.subtle.exportKey('raw', pair.publicKey)));
   const { status, body } = await post('link', { ...(await signWith(pair.privateKey, 'staff-link', pk, [c, n])), code: c, name: n });
   if (status !== 201) throw new StaffError(message(body, status));
-  const link: StaffLink = { pk, priv: pair.privateKey, name: n, user: String(body.user ?? ''), at: Date.now() };
+  const link: StaffLink = { pk, priv: pair.privateKey, name: n, user: String(body.user ?? ''), at: Date.now(), ...facts(body) };
   await kvSet(KEY, link);
   return link;
 }
@@ -89,12 +102,12 @@ export async function checkStaff(): Promise<StaffLink | null> {
   const link = await loadStaff();
   if (!link) return null;
   const { status, body } = await post('me', await signWith(link.priv, 'staff-me', link.pk));
-  if (status === 401 || status === 403) {
+  if (status === 401) {
     await forget();
     throw new StaffError(message(body, status), true);
   }
   if (status !== 200) throw new StaffError(message(body, status));
-  const fresh = { ...link, user: String(body.user ?? link.user), name: String(body.name ?? link.name) };
+  const fresh = { ...link, user: String(body.user ?? link.user), name: String(body.name ?? link.name), ...facts(body) };
   await kvSet(KEY, fresh);
   return fresh;
 }
@@ -160,9 +173,13 @@ async function staffCall(path: string, action: SignedAction, fields: string[], e
   const link = await loadStaff();
   if (!link) throw new StaffError('Este teléfono no está vinculado a una cuenta del equipo.', true);
   const res = await post(path, { ...(await signWith(link.priv, action, link.pk, fields)), ...extra });
-  if (res.status === 401 || res.status === 403) {
-    await forget();
+  if (res.status === 401) {
+    await forget(); // unlinked on the site
     throw new StaffError(message(res.body, res.status), true);
+  }
+  if (res.status === 403) {
+    await kvSet(KEY, { ...link, staff: false }); // still linked: just not staff (any more)
+    throw new StaffError(message(res.body, res.status));
   }
   return res;
 }
@@ -181,4 +198,12 @@ export async function reviewSighting(id: number, verdict: 'approve' | 'reject', 
   const { status, body } = await staffCall('sightings/review', 'staff-act', [String(id), verdict, r], { id, verdict, ...(r ? { reason: r } : {}) });
   if (status === 409) throw new AlreadyReviewed(message(body, status), (body.status as string) ?? null, (body.by as string) ?? null);
   if (status !== 200) throw new StaffError(message(body, status));
+}
+
+/** The account key's signature over a message the phone key signed (a sighting), or null when not linked. */
+export async function cosign(message: Uint8Array): Promise<{ ak: string; asig: string } | null> {
+  const link = await loadStaff();
+  if (!link) return null;
+  const sig = new Uint8Array(await crypto.subtle.sign('Ed25519', link.priv, message.slice()));
+  return { ak: link.pk, asig: toB64url(sig) };
 }

@@ -51,7 +51,10 @@ export interface SiteConfig {
   sightings?: boolean; // the site takes seen cases as sightings (lib/sightings.ts); missing on older sites
   reports?: boolean; // the site takes reports about received cases (lib/moderation.ts); missing on older sites
   carries?: boolean; // the site takes carry receipts (lib/spread.ts); missing on older sites
-  staff?: boolean; // staff can link this phone to their account (lib/staff.ts); missing on older sites
+  staff?: boolean; // accounts can link this phone (lib/staff.ts); the old name of `account`
+  account?: boolean; // any account can link this phone (lib/staff.ts); missing on older sites
+  review?: boolean; // sightings without an account wait for a moderator (lib/sightings.ts)
+  review_hours?: number; // ...and are approved by themselves after this many hours; 0: never
   terms_url: string;
   privacy_url: string;
 }
@@ -110,7 +113,7 @@ export function caseDocument(c: PetCase): Record<string, unknown> {
 }
 
 /** The exact text the site checks the signature against (AppCaseSignature::message). */
-export type SignedAction = 'submit' | 'close' | 'heartbeat' | 'relay-pull' | 'sighting' | 'report' | 'attest' | 'staff-link' | 'staff-me' | 'staff-unlink' | 'staff-queue' | 'staff-act';
+export type SignedAction = 'submit' | 'close' | 'heartbeat' | 'relay-pull' | 'sighting' | 'report' | 'attest' | 'staff-link' | 'staff-me' | 'staff-unlink' | 'staff-queue' | 'staff-act' | 'sighting-status';
 export function signedMessage(action: SignedAction, au: string, t: number, fields: string[]): string {
   return [PREFIX, action, au, String(t), ...fields].join('\n');
 }

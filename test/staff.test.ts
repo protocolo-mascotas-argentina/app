@@ -56,7 +56,9 @@ describe('staff link', () => {
     answer(200, { name: 'Moto', user: 'Ana María' });
     expect((await S.checkStaff())?.user).toBe('Ana María');
     expect(await verifies(calls[1], 'staff-me', [])).toBe(true);
-    answer(403, { message: 'Tu cuenta ya no es del equipo de misionmascota.org.' });
+    answer(200, { name: 'Moto', user: 'Ana María', staff: false, skips_review: false, why_not: 'Verificá el e-mail.' });
+    expect(await S.checkStaff()).toMatchObject({ staff: false, skips: false, whyNot: 'Verificá el e-mail.' });
+    answer(401, { message: 'Este teléfono no está vinculado a ninguna cuenta.' });
     await expect(S.checkStaff()).rejects.toMatchObject({ gone: true });
     expect(await S.loadStaff()).toBeNull();
   });
@@ -108,11 +110,25 @@ describe('staff review', () => {
     await expect(S.reviewSighting(9, 'reject')).rejects.toThrow(/por qué/);
   });
 
-  it('forgets the link when the account left the team', async () => {
-    answer(201, { name: 'Moto', user: 'Ana' });
+  it('keeps the link when the account is not staff, and forgets it when unlinked', async () => {
+    answer(201, { name: 'Moto', user: 'Ana', staff: true });
     await S.linkStaff('ABCD2345', 'Moto');
     answer(403, { message: 'Tu cuenta ya no es del equipo de misionmascota.org.' });
+    await expect(S.fetchQueue()).rejects.toMatchObject({ gone: false });
+    expect(await S.loadStaff()).toMatchObject({ staff: false });
+    answer(401, { message: 'Este teléfono no está vinculado a ninguna cuenta.' });
     await expect(S.fetchQueue()).rejects.toMatchObject({ gone: true });
     expect(await S.loadStaff()).toBeNull();
+  });
+
+  it('co-signs a message with the account key when linked', async () => {
+    expect(await S.cosign(new TextEncoder().encode('x'))).toBeNull();
+    answer(201, { name: 'Moto', user: 'Ana' });
+    const link = await S.linkStaff('ABCD2345', 'Moto');
+    const msg = new TextEncoder().encode('mm-app-case/1\nsighting\nPK\n1\na\nb');
+    const c = await S.cosign(msg);
+    expect(c?.ak).toBe(link.pk);
+    const key = await crypto.subtle.importKey('raw', fromB64url(link.pk), { name: 'Ed25519' }, false, ['verify']);
+    expect(await crypto.subtle.verify('Ed25519', key, fromB64url(c!.asig), msg)).toBe(true);
   });
 });

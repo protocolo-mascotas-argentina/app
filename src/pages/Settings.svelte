@@ -1,6 +1,7 @@
 <script lang="ts">
   import { siteLink } from '../lib/sitelink';
-  import { onMount } from 'svelte';
+  import { onMount, tick } from 'svelte';
+  import { route } from '../lib/router.svelte';
   import ChannelList from '../components/ChannelList.svelte';
   import MapBox from '../components/MapBox.svelte';
   import Toggle from '../components/Toggle.svelte';
@@ -40,8 +41,9 @@
     if (app.settings.sightings && app.online) void siteConfig().then((c) => (sightStatus = c ? (c.sightings ? 'on' : 'off') : ''));
   });
 
-  // Staff link (lib/staff.ts): shown while the site takes links, or once this phone is linked.
-  const STAFF_PAGE = 'https://misionmascota.org/mi-cuenta/telefonos-del-equipo';
+  // Account link (lib/staff.ts): shown while the site takes links, or once this phone is linked.
+  const STAFF_PAGE = 'https://misionmascota.org/mi-cuenta/app-del-telefono';
+  let reviewHours = $state(0);
   let staff = $state<StaffLink | null>(null);
   let staffOpen = $state(false);
   let staffCode = $state('');
@@ -53,7 +55,11 @@
   onMount(async () => {
     staff = await loadStaff();
     if (!app.online) return;
-    void siteConfig().then((c) => (staffOpen = !!c?.staff));
+    void siteConfig().then((c) => {
+      staffOpen = !!(c?.account ?? c?.staff);
+      reviewHours = c?.review ? c.review_hours ?? 0 : 0;
+      if (route.query.get('seccion') === 'cuenta') void tick().then(() => document.getElementById('cuenta')?.scrollIntoView({ behavior: 'smooth' }));
+    });
     if (!staff) return;
     try {
       staff = await checkStaff();
@@ -237,8 +243,9 @@
     </Toggle>
     {#if app.settings.relay && relayStatus === 'off'}<p class="help">misionmascota.org no está llevando avisos ahora: siguen viajando de teléfono a teléfono.</p>{/if}
     <Toggle title="Avistajes a misionmascota.org" checked={app.settings.sightings} onchange={(on) => updateSettings({ sightings: on })}>
-      Cuando cargás un animal que viste, se manda al sitio con sus fotos y el lugar, para que el equipo lo compare con las mascotas perdidas publicadas ahí. No lleva tu nombre ni tus contactos. Se manda una vez, si tiene foto y es de las últimas 4 semanas. Apagado, queda solo en los teléfonos.
+      Cuando cargás un animal que viste, se manda al sitio con sus fotos y el lugar, para que lo vean las familias que buscan. Sin cuenta, no lleva tu nombre ni tus contactos y el equipo lo revisa antes de mostrarlo{reviewHours ? ` (hasta ${reviewHours} h)` : ''}. Con tu cuenta vinculada se publica al instante, a tu nombre. Se manda una vez, si tiene foto y es de las últimas 4 semanas. Apagado, queda solo en los teléfonos.
     </Toggle>
+    {#if app.settings.sightings && staffOpen && !staff}<p class="help"><a href="#/ajustes" onclick={(e) => { e.preventDefault(); document.getElementById('cuenta')?.scrollIntoView({ behavior: 'smooth' }); }}>Vincular mi cuenta</a> para que tus avistajes salgan al instante.</p>{/if}
     {#if app.settings.sightings && sightStatus === 'off'}<p class="help">misionmascota.org no está recibiendo avistajes ahora: se mandan cuando vuelva a recibirlos.</p>{/if}
     <Toggle title="Constancias de la red" checked={app.settings.spread} onchange={(on) => updateSettings({ spread: on })}>
       Cuando un caso publicado en misionmascota.org pasa en persona de un teléfono a otro, los dos firman una constancia. Mandarlas al sitio sube esos casos en el muro. El sitio ve qué teléfono le pasó qué caso a cuál y en qué semana (por sus claves, sin nombres ni contactos), y quién se cruzó con quién. Apagado, mandás solo las de tus propios casos.
@@ -349,11 +356,16 @@
 </section>
 
 {#if staff || staffOpen}
-  <section class="box" id="equipo">
-    <h2>Equipo de misionmascota.org</h2>
+  <section class="box" id="cuenta">
+    <h2>Tu cuenta de misionmascota.org</h2>
     {#if staff}
-      <p class="help">Vinculado a la cuenta de <strong>{staff.user}</strong> como «{staff.name}» desde el {new Date(staff.at).toLocaleDateString('es-AR')}. Funciona mientras tu cuenta sea del equipo.</p>
-      <a class="btn primary" href="#/revision">Revisar avistajes de la app</a>
+      <p class="help">Vinculado a la cuenta de <strong>{staff.user}</strong> como «{staff.name}» desde el {new Date(staff.at).toLocaleDateString('es-AR')}.</p>
+      {#if staff.skips !== false}
+        <p class="help">Tus avistajes se publican al instante en misionmascota.org y quedan a tu nombre.</p>
+      {:else}
+        <p class="help">{staff.whyNot ?? 'Por ahora tus avistajes los revisa el equipo antes de mostrarlos.'}</p>
+      {/if}
+      {#if staff.staff !== false}<a class="btn primary" href="#/revision">Revisar avistajes de la app</a>{/if}
       {#if staffUnlinkAsk}
         <p class="help">¿Desvincular este teléfono? Para volver a vincularlo vas a necesitar un código nuevo.</p>
         <div class="row">
@@ -364,9 +376,9 @@
         <button class="btn" onclick={() => (staffUnlinkAsk = true)}>Desvincular este teléfono</button>
       {/if}
     {:else}
-      <p class="help">Si sos del equipo de misionmascota.org, vinculá este teléfono a tu cuenta para usar acá las herramientas del equipo.</p>
-      <p class="help">1. En el sitio, con tu cuenta, entrá a <a href={siteLink(STAFF_PAGE)} target="_blank" rel="noopener">Mi cuenta → Teléfonos del equipo</a> y pedí un código. 2. Escribilo acá.</p>
-      <p class="help">El teléfono hace una clave solo para esto, que nunca sale de él ni va en los respaldos. La clave que firma tus casos no se vincula a tu cuenta.</p>
+      <p class="help"><strong>Tus avistajes, al instante.</strong> Sin cuenta, los animales que ves y cargás acá los revisa el equipo de misionmascota.org antes de mostrarlos{reviewHours ? ` (hasta ${reviewHours} h)` : ''}. Con tu cuenta vinculada se publican enseguida y quedan a tu nombre: llegan antes a las familias que buscan.</p>
+      <p class="help">1. En el sitio, con tu cuenta (o creá una), entrá a <a href={siteLink(STAFF_PAGE)} target="_blank" rel="noopener">Mi cuenta → App del teléfono</a> y pedí un código. 2. Escribilo acá.</p>
+      <p class="help">El teléfono hace una clave solo para esto, que nunca sale de él ni va en los respaldos. Al mandar un avistaje firma con las dos claves, así que el sitio sabe que los avistajes de este teléfono son tuyos. Lo que viaja de teléfono a teléfono no cambia.</p>
       <label>Código
         <input type="text" bind:value={staffCode} autocomplete="one-time-code" autocapitalize="characters" spellcheck="false" maxlength="12" placeholder="ABCD 2345" />
       </label>

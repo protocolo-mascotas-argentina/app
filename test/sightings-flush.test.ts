@@ -12,7 +12,12 @@ vi.mock('../src/lib/identity', () => ({
   sign: async () => new Uint8Array([1]),
 }));
 
-const { flushSightings, resendSighting, RESEND_GAP } = await import('../src/lib/sightings');
+let linked = false;
+vi.mock('../src/lib/staff', () => ({
+  cosign: async () => (linked ? { ak: 'A'.repeat(43), asig: 'S'.repeat(86) } : null),
+}));
+
+const { flushSightings, resendSighting, RESEND_GAP, getSentSighting, refreshSighting } = await import('../src/lib/sightings');
 const { siteConfig } = await import('../src/lib/publish');
 
 const DAY = 86400000;
@@ -31,6 +36,7 @@ let reply: (() => Response) | null;
 
 beforeEach(() => {
   kv.clear();
+  linked = false;
   sent = [];
   sightingsOn = true;
   gate = null;
@@ -105,5 +111,42 @@ describe('flushing sightings', () => {
     await run;
     expect(await byHand).toMatchObject({ ok: true, already: true });
     expect(sent).toEqual(['F']);
+  });
+
+  it('a linked phone co-signs with its account key and keeps where the site put it', async () => {
+    linked = true;
+    let form: FormData | null = null;
+    reply = () => Response.json({ id: 9, status: 'received', review: 'trusted' }, { status: 201 });
+    const realFetch = fetch;
+    vi.stubGlobal('fetch', async (url: string, init?: RequestInit) => {
+      if (url.endsWith('/app-sightings')) form = init!.body as FormData;
+      return realFetch(url, init);
+    });
+    expect(await resendSighting(seen('G'), true)).toMatchObject({ ok: true, sent: { id: 9, review: 'trusted' } });
+    expect(form!.get('ak')).toBe('A'.repeat(43));
+    expect(form!.get('asig')).toBe('S'.repeat(86));
+  });
+
+  it('a refused account signature is tried again later, not kept as a refusal', async () => {
+    linked = true;
+    reply = () => Response.json({ message: 'x', errors: { asig: ['La firma de tu cuenta no coincide.'] } }, { status: 422 });
+    expect(await flushSightings([seen('H')], true)).toBe(0);
+    expect(await getSentSighting('H')).toBeNull();
+  });
+
+  it('asks where a pending sighting stands, at most every few minutes', async () => {
+    reply = () => Response.json({ id: 5, review: 'pending' }, { status: 201 });
+    await resendSighting(seen('I'), true);
+    let asked = 0;
+    vi.stubGlobal('fetch', async (url: string) => {
+      if (url.endsWith('/app-sightings/status')) asked++;
+      return Response.json({ sightings: [{ id: 5, review: 'approved' }] });
+    });
+    expect((await refreshSighting('I'))?.review).toBe('pending'); // just sent: too soon
+    expect(asked).toBe(0);
+    expect((await refreshSighting('I', Date.now() + 11 * 60_000))?.review).toBe('approved');
+    expect(asked).toBe(1);
+    expect((await refreshSighting('I', Date.now() + 60 * 60_000))?.review).toBe('approved'); // settled: not asked again
+    expect(asked).toBe(1);
   });
 });

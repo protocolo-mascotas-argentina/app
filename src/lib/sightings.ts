@@ -12,10 +12,15 @@ import { toB64url } from './bytes';
 import { MM_API } from './mm';
 import { caseDocument, isWebp, photosOf, sha256Hex, signedMessage, siteConfig } from './publish';
 import type { PetCase } from './types';
+import { cosign } from './staff';
 
 export const MAX_PHOTOS = 5; // StoreAppSightingRequest::MAX_PHOTOS
 export const SEND_DAYS = 30; // older sightings are of little use to a family searching now
 const DAY = 86400000;
+
+/** The site's review window (AppSightingReview): waiting, out after review, kept back, or out at once with an account. */
+export type Review = 'pending' | 'approved' | 'rejected' | 'trusted';
+const reviewOf = (r: unknown): Review | null => (r === 'pending' || r === 'approved' || r === 'rejected' || r === 'trusted' ? r : null);
 
 /** Kept per case in kv, never signed or shared. */
 export interface SentSighting {
@@ -24,6 +29,8 @@ export interface SentSighting {
   refused?: string | null; // the site's words when it refused this version
   reasons?: string[]; // every reason the site gave for that refusal
   v?: number; // the case version it refused; a new version is tried again
+  review?: Review | null; // where it stands in the site's review window (null: it never went in)
+  checked?: number; // when `review` was last asked, ms
 }
 
 /** Why sending failed, in words for the person: the site's own reasons, or ours. */
@@ -75,12 +82,18 @@ export async function sendSighting(c: PetCase): Promise<SentSighting> {
   const photos = await photosOf(c, MAX_PHOTOS);
   const t = Date.now();
   const fields = [await sha256Hex(json), (await Promise.all(photos.map((p) => sha256Hex(p)))).join(',')];
-  const sig = toB64url(await sign(new TextEncoder().encode(signedMessage('sighting', pk, t, fields))));
+  const message = new TextEncoder().encode(signedMessage('sighting', pk, t, fields));
+  const sig = toB64url(await sign(message));
+  const account = await cosign(message); // linked: out without the wait, credited to the account (staff.ts)
 
   const form = new FormData();
   form.set('au', pk);
   form.set('t', String(t));
   form.set('sig', sig);
+  if (account) {
+    form.set('ak', account.ak);
+    form.set('asig', account.asig);
+  }
   form.set('case', json);
   photos.forEach((p, i) => {
     const webp = isWebp(p);
@@ -96,11 +109,11 @@ export async function sendSighting(c: PetCase): Promise<SentSighting> {
     const all = body?.errors ? Object.values(body.errors as Record<string, string[]>).flat().filter(Boolean) : [];
     const reasons = all.length ? all : [body?.message || `misionmascota.org respondió con un error (HTTP ${res.status}).`];
     // A closed switch, a full daily cap or a clock off by minutes may change: try again later, not as a refusal.
-    if (body?.errors?.case || body?.errors?.sig || res.status >= 500) throw new SightingError(reasons, true);
+    if (body?.errors?.case || body?.errors?.sig || body?.errors?.asig || res.status >= 500) throw new SightingError(reasons, true);
     await kvSet(key(c.id), { id: null, at: Date.now(), refused: reasons[0], reasons, v: c.v } satisfies SentSighting);
     throw new SightingError(reasons);
   }
-  const sent: SentSighting = { id: body?.id ?? null, at: Date.now() };
+  const sent: SentSighting = { id: body?.id ?? null, at: Date.now(), review: reviewOf(body?.review), checked: Date.now() };
   await kvSet(key(c.id), sent);
   return sent;
 }
@@ -198,5 +211,36 @@ async function resendNow(c: PetCase, now: number): Promise<ResendResult> {
     if (e instanceof SightingError) return { ok: false, reasons: e.reasons };
     if (e instanceof TypeError) return { ok: false, reasons: ['Sin conexión con misionmascota.org. Probá de nuevo en un rato.'] };
     return { ok: false, reasons: [(e as Error).message || 'No se pudo mandar.'] };
+  }
+}
+
+const CHECK_GAP = 10 * 60_000; // asking again sooner tells nothing new: a moderator or the window's end
+
+/**
+ * Asks the site where a sighting stands now (in review, out, kept back), for its page. Only while it can still change
+ * (pending, or never asked), at most every few minutes; quiet when offline. Returns the kept record, updated.
+ */
+export async function refreshSighting(caseId: string, now = Date.now()): Promise<SentSighting | null> {
+  const s = await getSentSighting(caseId);
+  if (!s?.id || s.refused || !navigator.onLine) return s;
+  if (s.review && s.review !== 'pending') return s;
+  if (s.checked && now - s.checked < CHECK_GAP) return s;
+  const { pk } = await identity();
+  const t = Date.now();
+  const ids = [s.id];
+  const sig = toB64url(await sign(new TextEncoder().encode(signedMessage('sighting-status', pk, t, [ids.join(',')]))));
+  try {
+    const res = await fetch(`${MM_API}/app-sightings/status`, {
+      method: 'POST',
+      headers: { Accept: 'application/json', 'Content-Type': 'application/json' },
+      body: JSON.stringify({ au: pk, t, sig, ids }),
+    });
+    if (!res.ok) return s;
+    const found = ((await res.json()) as { sightings?: { id: number; review?: unknown }[] }).sightings?.find((x) => x.id === s.id);
+    const next: SentSighting = { ...s, checked: now, ...(found ? { review: reviewOf(found.review) } : {}) };
+    await kvSet(key(caseId), next);
+    return next;
+  } catch {
+    return s;
   }
 }

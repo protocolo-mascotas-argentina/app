@@ -20,6 +20,7 @@
   import type { Kind, PetCase, Sex, Species, YNU } from '../lib/types';
   import { CHANNEL_TYPES, MAX_CONTACT, format, parse, sameChannel, serialize, type Channel } from '../lib/contact';
   import { siteConfig, STORY_MIN } from '../lib/publish';
+  import { loadStaff } from '../lib/staff';
   import { breedName, breedsFor, resolveBreed } from '../lib/breeds';
   import { comparable } from '../lib/match';
   import { cleanLink } from '../lib/links';
@@ -136,6 +137,24 @@
     if (c.colors.some((h) => !ok.has(h))) c.colors = c.colors.filter((h) => ok.has(h));
   }
 
+  /**
+   * After saving a new seen case: where it goes on misionmascota.org and how fast (docs/staff.md, account link). Linked:
+   * out at once. Not linked while the site takes links: it waits for the team, and linking skips the wait. Otherwise
+   * the usual thanks with the volunteer offer.
+   */
+  async function thankForSighting() {
+    const cfg = app.settings.sightings && app.online ? await siteConfig() : null;
+    if (!cfg?.sightings) return offerVolunteer('¡Gracias por avisar!');
+    const link = await loadStaff();
+    if (link && link.skips !== false) return toast('¡Gracias por avisar! Se publica al instante en misionmascota.org con tu cuenta.', 5000);
+    if (!cfg.review) return offerVolunteer('¡Gracias por avisar!');
+    if (link || !(cfg.account ?? cfg.staff)) return toast(`¡Gracias por avisar! El equipo de misionmascota.org lo revisa antes de mostrarlo${cfg.review_hours ? ` (hasta ${cfg.review_hours} h)` : ''}.`, 6000);
+    toast(`¡Gracias por avisar! El equipo de misionmascota.org lo revisa antes de mostrarlo${cfg.review_hours ? ` (hasta ${cfg.review_hours} h)` : ''}. Con tu cuenta vinculada se publica al instante.`, 10000, {
+      label: 'Vincular',
+      run: () => go('ajustes?seccion=cuenta'),
+    });
+  }
+
   async function save(e: Event) {
     e.preventDefault();
     error = '';
@@ -179,7 +198,7 @@
       if (!existing && typeof Notification !== 'undefined' && Notification.permission === 'default') {
         void Notification.requestPermission().then((p) => p === 'granted' && registerPeriodic());
       }
-      if (!existing && signed.kind === 'S') offerVolunteer('¡Gracias por avisar!'); // seen is no role: offer the chosen one
+      if (!existing && signed.kind === 'S') void thankForSighting(); // seen is no role: say where it goes, or offer the chosen one
       else toast(existing ? 'Caso actualizado' : 'Caso guardado. Compartilo con otros teléfonos para que circule.');
       go(`caso/${encodeURIComponent(draft.id)}${siteOpen && publishToo && draft.kind !== 'S' ? '?publicar=1' : ''}`);
     } catch (err) {

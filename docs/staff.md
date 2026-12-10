@@ -137,3 +137,64 @@ Someone else's link cannot hijack it: the code comes only from the logged-in ses
 
 - Whether the sender's phone learns of an approval (today it learns only of refusals).
 - Which site roles count as staff, and whether volunteers see the whole queue or only their province.
+
+## Account link: sightings without the wait
+
+Decided 2026-12-10. Any misionmascota.org account can link the app, not only staff. Sightings from a linked phone skip
+the review window and go out at once, credited to the account; only anonymous sightings wait for a moderator. The
+app says so where it matters, so people know linking gets their sightings out faster.
+
+- **One link for everyone.** Phase B's flow, renamed: site page Mi cuenta → **App del teléfono**
+  (`/mi-cuenta/app-del-telefono`; the old staff URL redirects), app section **Tu cuenta de misionmascota.org**. Same
+  typed code, same non-extractable key, same 5 phones. Staff see **Revisión** on top. The switch `staffLink` becomes
+  `accountLink` (same meaning, for everyone); the config field `staff` becomes `account`, and the app reads both while
+  old builds are around.
+- **Who skips review:** an account with a verified email, not on the ban list (`BanList`), and **not demoted**. A
+  demotion lasts 30 days from staff rejecting, hiding (visibility back to staff-only) or deleting one of the
+  account's sightings. Demoted accounts' sightings wait in the window like anonymous ones.
+- **Both keys sign.** The phone key signs the sighting as today (dedupe and refusals unchanged). A linked phone adds
+  the account key's signature over the same message. The site then knows that phone key belongs to the account, as it
+  already does for phones that published with the email code (`AppCaseSubmissions::accountFor`). The case-signing
+  key still never becomes a login, and nothing changes for unlinked phones.
+- **Credited.** The sighting gets `user_id`: match alerts, "¡es este!", reunion credits and bell notifications, as a
+  web sighter gets. `review_status` = `trusted` (new case: "Con cuenta, sin revisión"), visibility `Auth`.
+- **Already pending:** left alone. Only sightings sent after linking skip the window.
+- **Not in this change:** publishing lost/found cases without the email code from a linked phone. It needs its own
+  questions (which email, who gets contacted).
+
+### Telling app users
+
+- **After saving a seen case** (when sending to the site is on): linked: "Se publica al instante en
+  misionmascota.org con tu cuenta". Not linked: "Lo revisa el equipo antes de mostrarlo (hasta 48 h). Vinculá tu
+  cuenta y se publica al instante", with a button to Ajustes → Tu cuenta.
+- **Status on the case:** "En revisión en misionmascota.org (hasta 48 h)" / "Publicado en misionmascota.org" /
+  "No se publicó", read from the site's `review` field; while in review, a link to link the account.
+- **Ajustes, the "Avistajes a misionmascota.org" toggle:** says the difference and offers "Vincular mi cuenta".
+
+### Phases
+
+- **D1, site: built** (branch `feat/app-account-link`). Rename (page `/mi-cuenta/app-del-telefono`, old URL
+  redirects; switch `accountLink` by settings migration; config sends `account` and `staff` with the same value),
+  `trusted` review status, account co-signature on `app-sightings` (optional `ak` + `asig`, the account key's
+  signature over the phone's message), `App\Services\MobileApp\AppSightingTrust` (verified, not banned, not
+  demoted), `user_id` set whenever a linked key co-signs (even while it waits), admin filter "De la app, con cuenta"
+  and Rechazar on trusted ones. Hiding (visibility → staff only) or deleting an account's sighting rejects it too.
+  `/app-staff/me` and `/unlink` work for any account now and answer `staff`, `skips_review` and `why_not`; the
+  staff endpoints still answer 403 to non-staff. Class and table names keep "staff" (`AppStaff`, `app_staff_keys`,
+  `/app-staff/*`) so deployed apps keep working.
+  - **Caution:** apps from phase C read `staff` from the config and show Revisión to anyone linked; a non-staff
+    account opening it gets 403 and the app forgets the link. Keep `accountLink` off until D2 is deployed (D2 fixes
+    it).
+- **D2, app: built** (app branch `feat/account-link`; site additions on `feat/app-account-link`).
+  - Site: config adds `review` and `review_hours`; new `POST /app-sightings/status {ids}` signed by the phone key
+    (`sighting-status` over the ids, comma-separated) answers `{sightings: [{id, status, review}]}` for that key's
+    own sightings only (the store response was the only place the status came back before).
+  - App: Ajustes → **Tu cuenta de misionmascota.org** (`#cuenta`, reachable as `#/ajustes?seccion=cuenta`), for
+    everyone; Revisión only when the site says `staff`. A 403 from a staff endpoint now keeps the link and marks it
+    not staff; only a 401 forgets it. `cosign()` adds `ak` + `asig` to every sighting while linked; a refused `asig`
+    is retried later, never kept as a refusal. `SentSighting.review` from the send, refreshed on the case page
+    while pending (every 10 minutes at most).
+  - Messages: after saving a new seen case (linked: "se publica al instante… con tu cuenta"; not linked: "lo revisa
+    el equipo (hasta N h)… con tu cuenta vinculada se publica al instante" with **Vincular**); the case page (en
+    revisión / publicado con tu cuenta / publicado tras revisión / no se publicó, with "Vinculá tu cuenta" while in
+    review); the Ajustes sightings toggle explains both and links to the section.

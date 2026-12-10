@@ -20,8 +20,9 @@
   import { keepLabel } from '../lib/foster';
   import CloseConfirm from '../components/CloseConfirm.svelte';
   import { asksAbout, beat } from '../lib/heartbeat';
-  import { canPublish, closeOnSite } from '../lib/publish';
-  import { getSentSighting, resendSighting, type SentSighting } from '../lib/sightings';
+  import { canPublish, closeOnSite, siteConfig } from '../lib/publish';
+  import { getSentSighting, refreshSighting, resendSighting, type SentSighting } from '../lib/sightings';
+  import { loadStaff } from '../lib/staff';
   import { CHANNEL_TYPES, format, href, parse } from '../lib/contact';
   import { loadShots, type Shot } from '../lib/gallery';
   import QrShow from '../components/QrShow.svelte';
@@ -102,10 +103,27 @@
     const cur = c;
     let live = true;
     if (!cur?.mine || cur.kind !== 'S') sent = null;
-    else void getSentSighting(cur.id).then((s) => live && (sent = s));
+    else
+      void getSentSighting(cur.id).then((s) => {
+        if (!live) return;
+        sent = s;
+        if (s?.review === 'pending' || (s && !s.refused && !s.review)) void refreshSighting(cur.id).then((r) => live && (sent = r));
+      });
     sendReasons = [];
     return () => (live = false);
   });
+
+  // Whether linking an account would make the next sightings skip the window, and how long the window is (staff.ts).
+  let linkOffer = $state(false);
+  let reviewHours = $state(0);
+  $effect(() => {
+    if (sent?.review !== 'pending' || !app.online) return;
+    void Promise.all([siteConfig(), loadStaff()]).then(([cfg, link]) => {
+      reviewHours = cfg?.review ? cfg.review_hours ?? 0 : 0;
+      linkOffer = !!(cfg?.account ?? cfg?.staff) && !link;
+    });
+  });
+  const sentDay = (t: number) => new Date(t).toLocaleDateString('es-AR', { dateStyle: 'short' });
 
   // Sending by hand, from here: the guards and the throttle are in resendSighting; this shows what it says.
   let sending = $state(false);
@@ -489,7 +507,18 @@
 
   {#if c.mine && c.src === 'me' && c.kind === 'S'}
     {#if sent && !sent.refused}
-      <p class="help">Mandado a misionmascota.org como avistaje el {new Date(sent.at).toLocaleDateString('es-AR', { dateStyle: 'short' })}.</p>
+      {#if sent.review === 'pending'}
+        <p class="help">En revisión en misionmascota.org: el equipo lo mira antes de mostrarlo{reviewHours ? ` (hasta ${reviewHours} h desde el ${sentDay(sent.at)})` : ''}.</p>
+        {#if linkOffer}<p class="help"><a href="#/ajustes?seccion=cuenta">Vinculá tu cuenta</a> y tus próximos avistajes se publican al instante.</p>{/if}
+      {:else if sent.review === 'trusted'}
+        <p class="help">Publicado en misionmascota.org con tu cuenta el {sentDay(sent.at)}.</p>
+      {:else if sent.review === 'approved'}
+        <p class="help">Publicado en misionmascota.org (mandado el {sentDay(sent.at)}, revisado por el equipo).</p>
+      {:else if sent.review === 'rejected'}
+        <p class="help">misionmascota.org no lo publicó: el equipo lo revisó y lo dejó oculto. Sigue viajando de teléfono a teléfono.</p>
+      {:else}
+        <p class="help">Mandado a misionmascota.org como avistaje el {sentDay(sent.at)}.</p>
+      {/if}
     {:else}
       {#if sent?.refused && !sendReasons.length}
         <div class="help error" role="status">
