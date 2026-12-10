@@ -85,3 +85,22 @@ describe('carry receipts to the site', () => {
     expect(w.t.length).toBeLessThan(400); // StoreAppCarriesRequest: carries.*.t max 400
   });
 });
+
+describe('what the network did on the wall', () => {
+  it('asks only about posts I passed on, with no key, and counts those that went up', async () => {
+    await setup();
+    me = G; // G passed both cases to R
+    let sent: unknown;
+    vi.stubGlobal('fetch', async (_url: string, init: RequestInit) => {
+      sent = JSON.parse(String(init.body));
+      return new Response(JSON.stringify({ pets: { '77': { lit: 3, bumped_at: '2026-12-10T12:00:00+00:00' }, '4242': { lit: 0, bumped_at: null } } }), { status: 200 });
+    });
+    const wall = await S.pullWall(G.pk);
+    expect((sent as { pets: number[] }).pets.sort((a, b) => a - b)).toEqual([77, 4242]);
+    expect(JSON.stringify(sent)).not.toContain(G.pk);
+    expect(S.wentUp(wall)).toBe(1);
+    expect(await S.loadWall()).toEqual(wall);
+    expect(await S.pullWall(ME.pk)).toEqual({}); // I passed nothing on: no request
+    vi.unstubAllGlobals();
+  });
+});

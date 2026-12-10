@@ -94,6 +94,44 @@ export async function pushCarries(all: boolean, me: string): Promise<number> {
   return lit;
 }
 
+// ── what the network did on the wall ─────────────────────────
+
+export const MAX_STATUS = 100; // AppSpreadController::MAX_STATUS
+const WALL = 'spread:wall'; // kv: per site post id I passed on, what the network did for it
+
+/** Per site post id: network velitas burning, and when the network last moved it up the wall (ms), if ever. */
+export type Wall = Record<string, { lit: number; up: number | null }>;
+export const loadWall = () => kvGet<Wall>(WALL, {});
+
+/** Posts of the cases I passed on, newest first: what the site answers about is public on their pages already. */
+export async function myPets(me: string): Promise<number[]> {
+  const given = (await loadCarries()).filter((x) => x.giver === me).sort((a, b) => b.week.localeCompare(a.week));
+  return [...new Set(given.map((x) => x.pet))].slice(0, MAX_STATUS);
+}
+
+/** Asks the site what the network did for the posts I passed on, and keeps the answer. No key travels. */
+export async function pullWall(me: string): Promise<Wall> {
+  const pets = await myPets(me);
+  if (!pets.length) return {};
+  const res = await fetch(`${MM_API}/app-spread/status`, {
+    method: 'POST',
+    headers: { Accept: 'application/json', 'Content-Type': 'application/json' },
+    body: JSON.stringify({ pets }),
+  });
+  if (!res.ok) throw new Error(`spread status: HTTP ${res.status}`);
+  const body = (await res.json()) as { pets: Record<string, { lit: number; bumped_at: string | null }> };
+  const wall: Wall = {};
+  for (const [id, x] of Object.entries(body.pets ?? {})) {
+    const up = x?.bumped_at ? Date.parse(x.bumped_at) : NaN;
+    wall[id] = { lit: Number.isSafeInteger(x?.lit) ? x.lit : 0, up: Number.isFinite(up) ? up : null };
+  }
+  await kvSet(WALL, wall);
+  return wall;
+}
+
+/** How many of the posts I passed on the network ever moved up the wall. */
+export const wentUp = (wall: Wall) => Object.values(wall).filter((x) => x.up !== null).length;
+
 let running: Promise<number> | null = null;
 let lastRun = 0;
 
@@ -105,7 +143,9 @@ export function syncSpread(all: boolean, me: string, force = false): Promise<num
     try {
       if (!navigator.onLine || !(await siteConfig())?.carries) return 0;
       lastRun = Date.now();
-      return await pushCarries(all, me);
+      const lit = await pushCarries(all, me);
+      await pullWall(me).catch((e) => console.warn('spread status failed', e));
+      return lit;
     } catch (e) {
       console.warn('spread failed', e);
       return 0;

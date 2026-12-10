@@ -93,7 +93,10 @@ The site dedupes by (petId, receiverPk); either path, first one wins.
     `networkEnabled` is off.
   - App: a carrier is told once when a case it passed on ends reunited (notification, else toast;
     `creditReunions`), and its person page counts how many went home.
-  - Not done: "N subieron en el muro" on the carrier's phone; the phone does not learn which network velitas lit.
+  - "N subieron en el muro": the phone asks `POST /api/v1/app-spread/status {pets: [post ids]}` about the posts it
+    passed on (≤100, newest first) after each upload, and the site answers what their pages already show (network
+    velitas burning, last network bump). No key travels. Kept in kv `spread:wall`; the person page counts posts the
+    network ever moved up.
 
 ## Open
 
