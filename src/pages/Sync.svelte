@@ -17,6 +17,7 @@
   import { checkProof, makeProof, markMet, newNonce, newSessionId, saveSession, viaOf, type Session } from '../lib/provenance';
   import NameAsk from '../components/NameAsk.svelte';
   import { applyTombs, tombDelta } from '../lib/moderation';
+  import { acceptReceipt, applyBundles, makeReceipt } from '../lib/receipts';
   import SyncSummary from '../components/SyncSummary.svelte';
   import type { Data } from '../lib/sync';
 
@@ -44,6 +45,18 @@
   let rec: Session = blankRec();
   let received = $state<Session[]>([]); // shown in the summary when done
   let metPk = $state(''); // the peer that proved its key: offer to name it when done
+  let receiptSent = false; // my meeting receipt for the peer goes once, in the first message after its key proved itself
+
+  /** My receipt for the peer, the first time it is asked for after the peer proved its key (receipts.ts). */
+  async function receiptOnce() {
+    if (rec.k !== 'peer' || !rec.p || receiptSent) return undefined;
+    receiptSent = true;
+    return makeReceipt(rec.p);
+  }
+  /** The peer's receipt for me: kept only from the key that proved itself in this sync. */
+  async function takeReceipt(mr: unknown) {
+    if (mr && rec.k === 'peer' && rec.p) await acceptReceipt(mr, rec.p, app.pk);
+  }
   function blankRec(): Session {
     return { s: newSessionId(), t: Date.now(), p: null, k: 'anon', how: '', ids: [] };
   }
@@ -63,7 +76,7 @@
     const cases = await delta(peerHello!, { ...send, maxBytes: QR_BUDGET - 170 * votes.length - kbytes - 450 * tombs.length });
     result.sent = cases.length;
     result.via = 'QR';
-    await show(dataMsg(cases, send, votes, knocks, myProof, tombs));
+    await show(dataMsg(cases, send, votes, knocks, { ps: myProof, tombs, mr: await receiptOnce() }));
   }
   const interest = () => interestOf(app.settings);
 
@@ -80,6 +93,7 @@
     rec = blankRec();
     received = [];
     metPk = '';
+    receiptSent = false;
     step = 'start';
   }
   onDestroy(() => {
@@ -192,7 +206,7 @@
       const votes = await votesFor(peerHello!);
       const knocks = await knocksFor(peerHello!);
       const tombs = await tombDelta(peerHello!.xb);
-      await sendAll(ch, await packBatches(cases, send, undefined, votes, knocks, myProof, tombs), (sent, total) => (progress = total ? sent / total : 1));
+      await sendAll(ch, await packBatches(cases, send, undefined, votes, knocks, { ps: myProof, tombs, mr: await receiptOnce() }), (sent, total) => (progress = total ? sent / total : 1));
       for (const raw of await inbox.next()) {
         const msg = (await unpack(raw)) as Msg;
         if (msg.t === 'd') await receive(msg);
@@ -217,11 +231,15 @@
     progress = 0;
     try {
       const want = await wantList(app.settings.hdPhotos);
-      await sendAll(ch, [await pack({ t: 'w', v: 1, d: want } satisfies Msg)]);
+      const mr = await receiptOnce(); // B's receipt for A goes here: B's batches left before A's proof arrived
+      await sendAll(ch, [await pack({ t: 'w', v: 1, d: want, ...(mr ? { mr } : {}) } satisfies Msg)]);
       let theirs: unknown = [];
       for (const raw of await inbox.next()) {
         const msg = (await unpack(raw)) as Msg;
-        if (msg.t === 'w') theirs = msg.d;
+        if (msg.t === 'w') {
+          theirs = msg.d;
+          await takeReceipt(msg.mr);
+        }
       }
       await sendAll(ch, await blobBatches(theirs), (sent, total) => (progress = total ? sent / total : 1));
       for (const raw of await inbox.next(30000)) {
@@ -249,6 +267,7 @@
   async function receive(msg: Data) {
     await provePeer(msg.ps); // before the cases, so they get the proven key
     await applyTombs(msg.xt); // before the cases too, so what they remove is refused
+    await takeReceipt(msg.mr);
     const wires = Array.isArray(msg.c) ? msg.c : [];
     const r = await applyIncoming(wires, app.pk, { hd: app.settings.hdPhotos, via: viaOf(rec) });
     rec.ids.push(...r.fresh);
@@ -261,6 +280,7 @@
     result.knocks += k.fresh.length;
     void notifyKnocks(k.fresh);
     result.followed += await applyFollow(msg.f, wires);
+    await applyBundles(msg.tb, app.pk); // after the cases: kept only for authors this phone now holds
   }
 
   async function receiveOnly(msg: Data) {

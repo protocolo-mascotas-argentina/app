@@ -7,6 +7,8 @@
   import { loadCarriers, undoCarrier, type Carried } from '../lib/provenance';
   import { MM_AUTHOR } from '../lib/wire';
   import { loadTombs, tombsAbout } from '../lib/moderation';
+  import { knownBy, loadMine } from '../lib/receipts';
+  import PersonChip from '../components/PersonChip.svelte';
 
   /**
    * One key, named or not (docs/trust.md): my name, trust and note for it, how sure I am who it is, and plain facts
@@ -28,6 +30,8 @@
   let note = $state('');
   let carried = $state<Carried | null>(null);
   let removed = $state(0);
+  let vouchers = $state<string[]>([]); // signers of its receipts that I met or trust
+  let myReceipts = $state(0);
   let confirmBlock = $state(false);
   let confirmUndo = $state(false);
   let busy = $state(false);
@@ -39,6 +43,8 @@
   onMount(async () => {
     carried = (await loadCarriers())[pk] ?? null;
     removed = tombsAbout(pk, await loadTombs()).length;
+    if (pk === app.pk) myReceipts = Object.keys(await loadMine()).length;
+    else vouchers = await knownBy(pk, $state.snapshot(app.contacts), app.pk);
   });
 
   const day = (t: number) => new Date(t).toLocaleDateString('es-AR', { dateStyle: 'medium' });
@@ -95,6 +101,13 @@
       <p class="code">{code}</p>
       <p class="help">Mostráselo a quien quiera verificarte: lo tiene que ver igual en tu ficha en su teléfono.</p>
     </section>
+    <section class="box">
+      <h2>Constancias de encuentro</h2>
+      <p class="help">
+        {myReceipts ? `${myReceipts} persona${myReceipts === 1 ? '' : 's'} firmaron que compartieron casos con vos en persona.` : 'Todavía nadie firmó que compartió casos con vos en persona.'}
+        Viajan con tus casos por conexión directa y en archivos, y cuentan para quien conoce a esas personas.
+      </p>
+    </section>
   {:else}
     <section class="box">
       <label>
@@ -139,8 +152,14 @@
         {#if theirs.length}<li>Publicó {casos(theirs.length)} que tenés acá{open.length !== theirs.length ? `, ${open.length} activo${open.length === 1 ? '' : 's'}` : ''}.</li>{/if}
         {#if firstSeen < Infinity}<li>Te llegó algo suyo por primera vez el {day(firstSeen)}.</li>{/if}
         {#if carried}<li>Te pasó {casos(carried.n)} de otras personas{carried.x ? `; deshiciste o bloqueaste ${carried.x}` : ''}.</li>{/if}
+        {#if vouchers.length}
+          <li>
+            La conoce{vouchers.length === 1 ? '' : 'n'} en persona {vouchers.length} persona{vouchers.length === 1 ? '' : 's'} que vos conocés:
+            <span class="vouch">{#each vouchers as v (v)}<PersonChip pk={v} link />{/each}</span>
+          </li>
+        {/if}
         {#if removed}<li class="bad">misionmascota.org quitó contenido suyo por moderación ({removed}).</li>{/if}
-        {#if !theirs.length && !carried && !removed}<li>Nada todavía.</li>{/if}
+        {#if !theirs.length && !carried && !removed && !vouchers.length}<li>Nada todavía.</li>{/if}
       </ul>
       {#if broughtHere}
         <button class="btn small" class:danger={confirmUndo} disabled={busy} onclick={undoBrought}>
@@ -228,6 +247,12 @@
   .facts {
     margin: 0 0 0.6rem;
     padding-left: 1.1rem;
+  }
+  .vouch {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 0.3rem 0.8rem;
+    margin-top: 0.3rem;
   }
   .facts .bad {
     color: var(--accent);

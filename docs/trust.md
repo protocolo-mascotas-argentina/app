@@ -261,6 +261,19 @@ Closing a case as reunido stays one-sided, as it is today. The co-signed record 
 - Receipts issued after authenticated syncs, kv `receipts`, author bundle `tb` (receipts on direct link and in files
   only), store `bundles`, counting rules.
 - Person page: "conocido por N personas que vos conocés".
+- Done: `lib/receipts.ts`, `test/receipts.test.ts`, `sync.ts` (`mr` in Data and Want, `tb` per batch), `bundle.ts`
+  (`tb`), `pages/Sync.svelte`, `pages/Person.svelte`, backup (receipts about me). Details:
+  - Receipt `['m', 1, signer, subject, isoWeek]`, CBOR-signed like votes. Each phone sends its receipt in the first
+    message after the peer's key proved itself: A in its data (QR or direct), B in its QR data, or on a direct link in
+    the photo round's `w` (B's case batches leave before A's proof arrives). Phones without the photo round get none
+    from B.
+  - Kept only from the key that proved itself in that sync, naming me, from this week or the last; one per signer,
+    newest; 200 at most; 52 weeks.
+  - Bundles are `[subject, receipts]`, at most 16, per batch for the authors in it. Carriers keep the fresher bundle
+    per author they hold cases of (kv `bundles`, 2000 at most, dropped at start once the author's cases are gone).
+  - Counting: signers who are contacts I met in person or trust ("Confío"). Only named doesn't count.
+  - Person page: "La conocen en persona N personas que vos conocés" with their names; my own page counts receipts
+    about me.
 
 ## Phase 5: site attestations and reunions
 

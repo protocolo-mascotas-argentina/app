@@ -10,6 +10,7 @@ import { applyKnocks, notifyKnocks, toKnockWire, type Knock } from './knocks';
 import { applyFollow } from './follow';
 import { checkFile, newSessionId, signFile, type Session } from './provenance';
 import { applyTombs, loadTombs, type Tomb } from './moderation';
+import { applyBundles, bundlesFor, type Bundle as Receipts } from './receipts';
 
 /**
  * A case (or several) as one file, for when the phones cannot connect: sent by WhatsApp, Nearby Share, AirDrop, email.
@@ -27,6 +28,7 @@ export interface Bundle {
   kn?: unknown[]; // KnockWire[]: knocks to case owners and replies (older phones ignore them)
   f?: string[]; // case ids the sender asks the receiver to follow (follow.ts; older phones ignore it)
   xt?: Tomb[]; // moderation tombstones (moderation.ts); each checks itself, so they stay out of the packer's signature
+  tb?: Receipts[]; // receipt bundles of the authors inside (receipts.ts); same: each receipt checks itself
   pk?: string; // who packed it (provenance.ts); older phones ignore it
   ps?: Uint8Array; // packer's signature over fileBody (provenance.ts fileTuple)
 }
@@ -54,6 +56,8 @@ export async function bundleBytes(cases: PetCase[], hd = true, votes: Vote[] = [
   if (follow.length) data.f = follow;
   const tombs = Object.values(await loadTombs());
   if (tombs.length) data.xt = tombs;
+  const tb = await bundlesFor(cases.map((c) => c.au));
+  if (tb.length) data.tb = tb;
   Object.assign(data, await signFile(fileBody(data)));
   return pack(data);
 }
@@ -153,6 +157,7 @@ export async function importBundle(file: Blob, myPk: string, opts: { hd?: boolea
   const k = await applyKnocks(data.kn, myPk);
   void notifyKnocks(k.fresh);
   const followed = await applyFollow(data.f, data.c);
+  await applyBundles(data.tb, myPk); // after the cases: kept only for authors this phone now holds
   return { added: r.added, updated: r.updated, rejected: r.rejected, skipped: r.skipped, pics, votes, knocks: k.fresh.length, followed, ids: r.ids, session };
 }
 

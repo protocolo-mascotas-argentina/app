@@ -12,6 +12,7 @@ import { toVoteWire, voteBloom, voteDelta, type Vote, type VoteWire } from './vo
 import { blockedKeys, knockBloom, knockDelta, toKnockWire, type Knock, type KnockWire } from './knocks';
 import { droppedKeys, loadDropped } from './provenance';
 import { isRemoved, tombBloom, tombIndex, type Tomb } from './moderation';
+import { bundlesFor, type Bundle, type ReceiptWire } from './receipts';
 import type { Via } from './types';
 
 /** First QR (A → B) and reply QR (B → A). */
@@ -40,12 +41,15 @@ export interface Data {
   f?: string[]; // case ids the sender asks the receiver to follow (follow.ts); older phones ignore it
   ps?: Uint8Array; // from A in a live sync: A's proof over B's nonce (provenance.ts)
   xt?: Tomb[]; // moderation tombstones (moderation.ts); each checks itself; older phones ignore them
+  mr?: ReceiptWire; // my meeting receipt for the peer, once its key proved itself (receipts.ts)
+  tb?: Bundle[]; // authors' receipt bundles beside their cases; direct link and files only (receipts.ts)
 }
 /** Direct connection, second round: photo digests this phone lacks. */
 export interface Want {
   t: 'w';
   v: 1;
   d: Uint8Array[];
+  mr?: ReceiptWire; // B's meeting receipt for A: B's case batches left before A's proof arrived (receipts.ts)
 }
 /** Answer to a Want: the bytes the sender holds. Each is checked against the digest that was asked for. */
 export interface Blobs {
@@ -162,26 +166,37 @@ export function knocksFor(peer: { kb?: BloomData; i: Interest | null }, limit?: 
   return knockDelta(peer.kb, (c) => relevant(c, peer.i), limit);
 }
 
-export function dataMsg(cases: PetCase[], send: Send, votes: Vote[] = [], knocks: Knock[] = [], ps?: Uint8Array, tombs: Tomb[] = []): Data {
+/** What else a data message may carry (provenance, moderation, receipts). */
+export type Extra = { ps?: Uint8Array; tombs?: Tomb[]; mr?: ReceiptWire; tb?: Bundle[] };
+
+export function dataMsg(cases: PetCase[], send: Send, votes: Vote[] = [], knocks: Knock[] = [], extra: Extra = {}): Data {
   const m: Data = { t: 'd', v: 1, c: cases.map((c) => toWire(c, { photo: send.photos, hd: send.hd })) };
   if (votes.length) m.vt = votes.map(toVoteWire);
   if (knocks.length) m.kn = knocks.map(toKnockWire);
-  if (ps) m.ps = ps;
-  if (tombs.length) m.xt = tombs;
+  if (extra.ps) m.ps = extra.ps;
+  if (extra.tombs?.length) m.xt = extra.tombs;
+  if (extra.mr) m.mr = extra.mr;
+  if (extra.tb?.length) m.tb = extra.tb;
   return m;
 }
 
 /** Packs cases for the data channel, ~256 KB per message (the channel splits big messages itself). */
-export async function packBatches(cases: PetCase[], send: Send, maxBytes = 256 * 1024, votes: Vote[] = [], knocks: Knock[] = [], ps?: Uint8Array, tombs: Tomb[] = []): Promise<Uint8Array[]> {
+/**
+ * Packs cases for the data channel, ~256 KB per message (the channel splits big messages itself). Each batch carries
+ * the receipt bundles of its authors (direct link only, so always here); the proof and my receipt ride in every batch.
+ */
+export async function packBatches(cases: PetCase[], send: Send, maxBytes = 256 * 1024, votes: Vote[] = [], knocks: Knock[] = [], extra: Extra = {}): Promise<Uint8Array[]> {
   const out: Uint8Array[] = [];
+  const { ps, mr, tombs = [] } = extra;
   // Tombstones first, so the receiver refuses what they remove before the cases arrive.
-  for (let i = 0; i < tombs.length; i += 500) out.push(await pack(dataMsg([], send, [], [], ps, tombs.slice(i, i + 500))));
+  for (let i = 0; i < tombs.length; i += 500) out.push(await pack(dataMsg([], send, [], [], { ps, mr, tombs: tombs.slice(i, i + 500) })));
   let batch: PetCase[] = [];
   let size = 0;
+  const flush = async () => out.push(await pack(dataMsg(batch, send, [], [], { ps, mr, tb: await bundlesFor(batch.map((c) => c.au)) })));
   for (const c of cases) {
     const s = 300 + (send.photos ? (c.photo?.length ?? 0) : 0) + (send.hd ? (c.hd?.length ?? 0) : 0);
     if (batch.length && size + s > maxBytes) {
-      out.push(await pack(dataMsg(batch, send, [], [], ps)));
+      await flush();
       batch = [];
       size = 0;
     }
@@ -189,7 +204,7 @@ export async function packBatches(cases: PetCase[], send: Send, maxBytes = 256 *
     size += s;
   }
   // Even with no cases to send, the proof goes in a first message, so the peer knows who this is.
-  if (batch.length || ps) out.push(await pack(dataMsg(batch, send, [], [], ps)));
+  if (batch.length || ps || mr) await flush();
   // Votes go last, so the receiver already holds the cases they are about.
   for (let i = 0; i < votes.length; i += 1000) out.push(await pack(dataMsg([], send, votes.slice(i, i + 1000))));
   for (let i = 0; i < knocks.length; i += 200) out.push(await pack(dataMsg([], send, [], knocks.slice(i, i + 200))));

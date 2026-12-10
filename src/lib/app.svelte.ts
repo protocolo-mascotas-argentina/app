@@ -26,6 +26,7 @@ import { loadContacts, saveContacts, withContact, type Contact, type Contacts } 
 import { blockedKeys, unblockSender } from './knocks';
 import { blockAuthor } from './provenance';
 import { enforceTombs, pullTombs } from './moderation';
+import { gcBundles } from './receipts';
 
 /** App-wide state. Cases live in IndexedDB; this is the in-memory view the screens read. */
 export const app = $state({
@@ -149,6 +150,7 @@ export async function start() {
     await boxOnMyCases().catch((e) => console.warn('box record failed', e));
     await dropLinkedImports().catch((e) => console.warn('linked import cleanup failed', e));
     await enforceTombs().catch((e) => console.warn('moderation cleanup failed', e));
+    await gcBundles(new Set((await allCases()).map((c) => c.au))).catch((e) => console.warn('bundle cleanup failed', e));
     await reload();
     app.checked = pruneChecked(checked, app.cases.map((c) => c.id));
     if (Object.keys(app.checked).length !== Object.keys(checked).length) await saveChecked(app.checked);

@@ -11,6 +11,7 @@ import { importChannels, loadChannels, saveChannels } from './contact';
 import { loadTrack, mergeTrack, saveTrack } from './track';
 import { loadContacts, mergeContacts, saveContacts } from './contacts';
 import { importProvenance, loadCarriers, loadDropped, loadSessions } from './provenance';
+import { loadMine, mergeMine } from './receipts';
 
 /**
  * Whole phone in one file: cases with photos, settings and the signing key (so cases stay editable on a new phone),
@@ -31,7 +32,7 @@ export async function exportBackup(): Promise<Blob> {
   }
   const data = { app: 'mm-mobile', v: 1, at: Date.now(), identity: await exportIdentity(), settings: await kvGet('settings', {}), cases, blobs, votes: await allVotes(),
     box: await boxKey(), channels: await loadChannels(), knocks: await allKnocks(), blocked: await blockedKeys(), blockedMeta: await blockedInfo(),
-    track: await loadTrack(), contacts: await loadContacts(), sessions: await loadSessions(), dropped: await loadDropped(), carriers: await loadCarriers() };
+    track: await loadTrack(), contacts: await loadContacts(), sessions: await loadSessions(), dropped: await loadDropped(), carriers: await loadCarriers(), receipts: await loadMine() };
   return new Blob([await pack(data)], { type: 'application/octet-stream' });
 }
 
@@ -109,6 +110,8 @@ export async function importBackup(file: Blob): Promise<{ cases: number; identit
   if (data.contacts) await saveContacts(mergeContacts(await loadContacts(), data.contacts));
   // Provenance: sessions to undo, cases I undid (so they stay out), and how much each peer brought.
   await importProvenance(data);
+  // Receipts others signed about me: they name my key, so they only help if the backup's key is mine now.
+  if (data.receipts) await kvSet('receipts', await mergeMine(await loadMine(), data.receipts, pk));
   if (n || nv || nk || data.contacts) changed();
   return { cases: n, identity: adopted };
 }
