@@ -5,6 +5,7 @@
   import Swipe from '../components/Swipe.svelte';
   import HeartbeatAsk from '../components/HeartbeatAsk.svelte';
   import AdoptAsk from '../components/AdoptAsk.svelte';
+  import ReunionAsk from '../components/ReunionAsk.svelte';
   import { app, isChecked, matchesOf, toast, toggleChecked, updateSettings } from '../lib/app.svelte';
   import { needsHelp } from '../lib/needs';
   import { MAX_WATCH, setWatch } from '../lib/follow';
@@ -143,6 +144,7 @@
   <section>
     <h2>Mis casos</h2>
     {#each mine as c (c.id)}<HeartbeatAsk {c} compact /><AdoptAsk {c} compact />{/each}
+    <ReunionAsk compact />
     <div class="cards" class:grid>
       {#each mine as c (c.id)}
         {@const m = matchesOf(c.id)}

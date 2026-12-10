@@ -8,6 +8,8 @@
   import { MM_AUTHOR } from '../lib/wire';
   import { loadTombs, tombsAbout } from '../lib/moderation';
   import { knownBy, loadMine } from '../lib/receipts';
+  import { reunionsOf, rightVotes } from '../lib/reunions';
+  import { allVotes } from '../lib/votes';
   import PersonChip from '../components/PersonChip.svelte';
 
   /**
@@ -32,6 +34,8 @@
   let removed = $state(0);
   let vouchers = $state<string[]>([]); // signers of its receipts that I met or trust
   let myReceipts = $state(0);
+  let right = $state(0); // its "Puede ser" votes on pairs later confirmed by both sides
+  const reunited = $derived(reunionsOf(pk, app.reunions).length);
   let confirmBlock = $state(false);
   let confirmUndo = $state(false);
   let busy = $state(false);
@@ -43,6 +47,7 @@
   onMount(async () => {
     carried = (await loadCarriers())[pk] ?? null;
     removed = tombsAbout(pk, await loadTombs()).length;
+    right = rightVotes(pk, await allVotes(), $state.snapshot(app.reunions) as typeof app.reunions);
     if (pk === app.pk) myReceipts = Object.keys(await loadMine()).length;
     else vouchers = await knownBy(pk, $state.snapshot(app.contacts), app.pk);
   });
@@ -158,8 +163,10 @@
             <span class="vouch">{#each vouchers as v (v)}<PersonChip pk={v} link />{/each}</span>
           </li>
         {/if}
+        {#if reunited}<li>{reunited} reencuentro{reunited === 1 ? '' : 's'} confirmado{reunited === 1 ? '' : 's'} por la otra parte.</li>{/if}
+        {#if right}<li>Acertó en {right} comparaci{right === 1 ? 'ón' : 'ones'}: votó «Puede ser» antes de que las dos partes confirmaran el reencuentro.</li>{/if}
         {#if removed}<li class="bad">misionmascota.org quitó contenido suyo por moderación ({removed}).</li>{/if}
-        {#if !theirs.length && !carried && !removed && !vouchers.length}<li>Nada todavía.</li>{/if}
+        {#if !theirs.length && !carried && !removed && !vouchers.length && !reunited && !right}<li>Nada todavía.</li>{/if}
       </ul>
       {#if broughtHere}
         <button class="btn small" class:danger={confirmUndo} disabled={busy} onclick={undoBrought}>

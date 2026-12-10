@@ -12,6 +12,8 @@
   import PublishToSite from '../components/PublishToSite.svelte';
   import HeartbeatAsk from '../components/HeartbeatAsk.svelte';
   import AdoptAsk from '../components/AdoptAsk.svelte';
+  import ReunionAsk from '../components/ReunionAsk.svelte';
+  import { canPair, confirmed, startReunion } from '../lib/reunions';
   import LinkChips from '../components/LinkChips.svelte';
   import LinkEditor from '../components/LinkEditor.svelte';
   import { sameLinkCases } from '../lib/links';
@@ -188,6 +190,17 @@
     }
   }
 
+  /** The newest reunion record naming this case, confirmed first (reunions.ts). */
+  const reunion = $derived(c ? app.reunions.filter((r) => r.a === c!.id || r.b === c!.id).sort((x, y) => +confirmed(y) - +confirmed(x) || y.t - x.t)[0] : undefined);
+
+  /** "Nos reencontramos con este caso": signs the reunion for the other author to confirm, then closes mine as usual. */
+  async function reunite(other: PetCase) {
+    if (!c) return;
+    await startReunion($state.snapshot(c) as PetCase, $state.snapshot(other) as PetCase);
+    toast('Listo. Cuando le llegue, la otra parte puede confirmarlo.');
+    close('R');
+  }
+
   /** Closing asks once first (CloseConfirm). */
   const close = (st: 'R' | 'I') => (confirmClose = st);
 
@@ -319,6 +332,13 @@
   {#if c.mine}
     {#key c.id}<HeartbeatAsk {c} focus={latido === '1' || latido === 'no'} onclose={close} />{/key}
     <AdoptAsk {c} />
+    <ReunionAsk caseId={c.id} />
+  {/if}
+  {#if reunion}
+    <p class="reunited">
+      {confirmed(reunion) ? 'Reencuentro confirmado por las dos partes' : 'Reencuentro anunciado, falta que la otra parte lo confirme'}:
+      <a href="#/caso/{encodeURIComponent(reunion.a === c.id ? reunion.b : reunion.a)}">ver el otro caso</a>.
+    </p>
   {/if}
 
   {#if c.kind === 'F' && c.st === 'A' && (c.keep || c.adopt)}
@@ -503,6 +523,9 @@
               <CaseCard c={m.b} score={m.score} {grid} extra={m.reasons.slice(0, 3).join(' · ')} />
             {/if}
             <VoteBar a={c.id} b={m.b.id} />
+            {#if c.mine && c.st === 'A' && canPair(c, m.b, app.pk, MM_AUTHOR) && !reunion}
+              <button class="btn small reunite" onclick={() => reunite(m.b)}>Nos reencontramos con este caso</button>
+            {/if}
           </div>
         {/each}
       </div>
@@ -743,6 +766,15 @@
     padding-top: 1rem;
     display: grid;
     gap: 0.5rem;
+  }
+  .reunited {
+    padding: 0.6rem 0.8rem;
+    border-radius: 10px;
+    background: var(--card);
+    border-left: 4px solid var(--found);
+  }
+  .reunite {
+    margin-top: 0.4rem;
   }
   .follow-ask {
     display: flex;

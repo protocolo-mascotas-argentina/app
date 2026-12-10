@@ -9,7 +9,7 @@
   import { toFrames } from '../lib/frames';
   import { Inbox, Peer, rtcAvailable, sendAll } from '../lib/rtc';
   import { iceServers, interestOf } from '../lib/settings';
-  import { acceptBlobs, applyIncoming, blobBatches, dataMsg, delta, fitFile, hello, knocksFor, packBatches, readRequest, request, requestLink, votesFor, wantList, REQUEST_PARAM, type Hello, type Msg, type Request } from '../lib/sync';
+  import { acceptBlobs, applyIncoming, blobBatches, dataMsg, delta, fitFile, hello, knocksFor, packBatches, readRequest, request, requestLink, reunionsForPeer, votesFor, wantList, REQUEST_PARAM, type Hello, type Msg, type Request } from '../lib/sync';
   import { runMatching } from '../lib/matcher';
   import { applyVotes, type Vote } from '../lib/votes';
   import { applyKnocks, notifyKnocks, type Knock } from '../lib/knocks';
@@ -18,6 +18,7 @@
   import NameAsk from '../components/NameAsk.svelte';
   import { applyTombs, tombDelta } from '../lib/moderation';
   import { acceptReceipt, applyBundles, makeReceipt } from '../lib/receipts';
+  import { applyReunions, QR_REUNIONS } from '../lib/reunions';
   import SyncSummary from '../components/SyncSummary.svelte';
   import type { Data } from '../lib/sync';
 
@@ -73,10 +74,11 @@
     const knocks = await knocksFor(peerHello!, QR_KNOCKS);
     const kbytes = knocks.reduce((n, x) => n + 180 + x.box.length, 0);
     const tombs = await tombDelta(peerHello!.xb, QR_TOMBS);
-    const cases = await delta(peerHello!, { ...send, maxBytes: QR_BUDGET - 170 * votes.length - kbytes - 450 * tombs.length });
+    const ru = await reunionsForPeer(peerHello!, QR_REUNIONS);
+    const cases = await delta(peerHello!, { ...send, maxBytes: QR_BUDGET - 170 * votes.length - kbytes - 450 * tombs.length - 330 * ru.length });
     result.sent = cases.length;
     result.via = 'QR';
-    await show(dataMsg(cases, send, votes, knocks, { ps: myProof, tombs, mr: await receiptOnce() }));
+    await show(dataMsg(cases, send, votes, knocks, { ps: myProof, tombs, mr: await receiptOnce(), ru }));
   }
   const interest = () => interestOf(app.settings);
 
@@ -206,7 +208,8 @@
       const votes = await votesFor(peerHello!);
       const knocks = await knocksFor(peerHello!);
       const tombs = await tombDelta(peerHello!.xb);
-      await sendAll(ch, await packBatches(cases, send, undefined, votes, knocks, { ps: myProof, tombs, mr: await receiptOnce() }), (sent, total) => (progress = total ? sent / total : 1));
+      const ru = await reunionsForPeer(peerHello!);
+      await sendAll(ch, await packBatches(cases, send, undefined, votes, knocks, { ps: myProof, tombs, mr: await receiptOnce(), ru }), (sent, total) => (progress = total ? sent / total : 1));
       for (const raw of await inbox.next()) {
         const msg = (await unpack(raw)) as Msg;
         if (msg.t === 'd') await receive(msg);
@@ -281,6 +284,7 @@
     void notifyKnocks(k.fresh);
     result.followed += await applyFollow(msg.f, wires);
     await applyBundles(msg.tb, app.pk); // after the cases: kept only for authors this phone now holds
+    await applyReunions(msg.ru); // after the cases too: kept only for cases this phone holds
   }
 
   async function receiveOnly(msg: Data) {

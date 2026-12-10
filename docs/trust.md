@@ -280,6 +280,22 @@ Closing a case as reunido stays one-sided, as it is today. The co-signed record 
 - Attestation record and its renewal endpoint; it travels in the bundle (QR included).
 - Co-signed reunions (`ru`) and vote accuracy.
 - Person page: verified and reunited counts, reunions confirmed, comparisons right.
+- Split in two releases. **5a, co-signed reunions: done** (`lib/reunions.ts`, `components/ReunionAsk.svelte`,
+  `test/reunions.test.ts`). 5b, site attestations: next. Decisions:
+  - The owner of a lost case taps "Nos reencontramos con este caso" on a candidate (found or seen, by another key, not a
+    site post). That signs `['u', 1, a, b, auA, auB, t]` (a < b, like votes) and closes the case as reunited, as before.
+    Wire `[record, sigA, sigB]`, a missing signature is null.
+  - It travels like a vote, not by knock: Hello/Request `rb` (Bloom of `pair@t#signatures`, so the second signature
+    travels too), Data `ru` (after the cases; 10 per QR), case files, backup. Kept only where the phone holds one of the
+    cases and each case it holds was written by the key the record names; blocked keys left out; 2000 at most; dropped
+    at start once neither case is held.
+  - The other author sees "Dicen que tu caso … se reencontró con …: ¿confirmás?" on Home and on the case page. Sí signs,
+    then offers to close their case as reunited in one tap. No hides it for good (kv `reunionNo`).
+  - Same pair, different records: the one with more signatures wins, then the older.
+  - Shown: the case page ("Reencuentro confirmado por las dos partes" or "falta que la otra parte lo confirme"); the person
+    page ("N reencuentros confirmados por la otra parte"; "Acertó en N comparaciones": its "Puede ser" votes cast before
+    the record was started, on pairs both sides confirmed). Two keys of one person can still confirm each other: these
+    are facts about keys, and the reader weighs them with the receipts and contacts beside them.
 
 ## Phase 6: vetted members
 

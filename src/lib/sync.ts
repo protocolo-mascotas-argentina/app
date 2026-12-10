@@ -13,6 +13,7 @@ import { blockedKeys, knockBloom, knockDelta, toKnockWire, type Knock, type Knoc
 import { droppedKeys, loadDropped } from './provenance';
 import { isRemoved, tombBloom, tombIndex, type Tomb } from './moderation';
 import { bundlesFor, type Bundle, type ReceiptWire } from './receipts';
+import { reunionBloom, reunionDelta, type ReunionWire } from './reunions';
 import type { Via } from './types';
 
 /** First QR (A → B) and reply QR (B → A). */
@@ -30,6 +31,7 @@ export interface Hello {
   n?: Uint8Array; // random nonce the other side signs to prove its key (provenance.ts); missing on older phones
   ps?: Uint8Array; // reply only: B's proof over A's nonce
   xb?: BloomData; // moderation tombstones this phone holds (moderation.ts); missing on older phones
+  rb?: BloomData; // co-signed reunion records this phone holds (reunions.ts); missing on older phones
 }
 /** Cases (any direction, also a single shared case). */
 export interface Data {
@@ -43,6 +45,7 @@ export interface Data {
   xt?: Tomb[]; // moderation tombstones (moderation.ts); each checks itself; older phones ignore them
   mr?: ReceiptWire; // my meeting receipt for the peer, once its key proved itself (receipts.ts)
   tb?: Bundle[]; // authors' receipt bundles beside their cases; direct link and files only (receipts.ts)
+  ru?: ReunionWire[]; // co-signed reunion records (reunions.ts); after the cases they name
 }
 /** Direct connection, second round: photo digests this phone lacks. */
 export interface Want {
@@ -72,6 +75,7 @@ export interface Request {
   vb?: BloomData;
   kb?: BloomData;
   xb?: BloomData;
+  rb?: BloomData;
 }
 export type Msg = Hello | Data | Want | Blobs | Request;
 export const MAX_WANT = 400;
@@ -85,7 +89,7 @@ export async function hello(
   const cases = await allCases();
   // Cases this phone undid go in the filter too, so peers stop offering them.
   const have = [...cases.map(haveKey), ...droppedKeys(await loadDropped())];
-  const h: Hello = { t, v: 1, pk: (await identity()).pk, i: interest, b: makeBloom(have), r: rtc, g: 1, vb: await voteBloom(), kb: await knockBloom(), xb: await tombBloom() };
+  const h: Hello = { t, v: 1, pk: (await identity()).pk, i: interest, b: makeBloom(have), r: rtc, g: 1, vb: await voteBloom(), kb: await knockBloom(), xb: await tombBloom(), rb: await reunionBloom() };
   if (opts.hd === false) h.nh = 1;
   if (opts.n) h.n = opts.n;
   if (opts.ps) h.ps = opts.ps;
@@ -111,7 +115,7 @@ export async function readRequest(param: string): Promise<Request | null> {
     const b = m?.b;
     if (m?.t !== 'p' || m.v !== 1 || typeof m.pk !== 'string' || !b || !(b.b instanceof Uint8Array) || typeof b.m !== 'number') return null;
     const bloom = (x: { b?: unknown; m?: unknown } | undefined) => (x?.b instanceof Uint8Array && typeof x.m === 'number' ? { ...x, b: own(x.b) } as BloomData : undefined);
-    return { ...m, b: { ...b, b: own(b.b) }, vb: bloom(m.vb), kb: bloom(m.kb), xb: bloom(m.xb) } as Request;
+    return { ...m, b: { ...b, b: own(b.b) }, vb: bloom(m.vb), kb: bloom(m.kb), xb: bloom(m.xb), rb: bloom(m.rb) } as Request;
   } catch {
     return null;
   }
@@ -161,13 +165,18 @@ export function votesFor(peer: { vb?: BloomData; i: Interest | null }, limit?: n
   return voteDelta(peer.vb, (c) => relevant(c, peer.i), limit);
 }
 
+/** Reunion records the peer lacks on cases in its area. Empty for phones that do not understand them. */
+export function reunionsForPeer(peer: { rb?: BloomData; i: Interest | null }, limit?: number): Promise<ReunionWire[]> {
+  return reunionDelta(peer.rb, (c) => relevant(c, peer.i), limit);
+}
+
 /** Knocks the peer lacks on cases in its area. Empty for phones that do not understand knocks. */
 export function knocksFor(peer: { kb?: BloomData; i: Interest | null }, limit?: number): Promise<Knock[]> {
   return knockDelta(peer.kb, (c) => relevant(c, peer.i), limit);
 }
 
 /** What else a data message may carry (provenance, moderation, receipts). */
-export type Extra = { ps?: Uint8Array; tombs?: Tomb[]; mr?: ReceiptWire; tb?: Bundle[] };
+export type Extra = { ps?: Uint8Array; tombs?: Tomb[]; mr?: ReceiptWire; tb?: Bundle[]; ru?: ReunionWire[] };
 
 export function dataMsg(cases: PetCase[], send: Send, votes: Vote[] = [], knocks: Knock[] = [], extra: Extra = {}): Data {
   const m: Data = { t: 'd', v: 1, c: cases.map((c) => toWire(c, { photo: send.photos, hd: send.hd })) };
@@ -177,10 +186,10 @@ export function dataMsg(cases: PetCase[], send: Send, votes: Vote[] = [], knocks
   if (extra.tombs?.length) m.xt = extra.tombs;
   if (extra.mr) m.mr = extra.mr;
   if (extra.tb?.length) m.tb = extra.tb;
+  if (extra.ru?.length) m.ru = extra.ru;
   return m;
 }
 
-/** Packs cases for the data channel, ~256 KB per message (the channel splits big messages itself). */
 /**
  * Packs cases for the data channel, ~256 KB per message (the channel splits big messages itself). Each batch carries
  * the receipt bundles of its authors (direct link only, so always here); the proof and my receipt ride in every batch.
@@ -208,6 +217,8 @@ export async function packBatches(cases: PetCase[], send: Send, maxBytes = 256 *
   // Votes go last, so the receiver already holds the cases they are about.
   for (let i = 0; i < votes.length; i += 1000) out.push(await pack(dataMsg([], send, votes.slice(i, i + 1000))));
   for (let i = 0; i < knocks.length; i += 200) out.push(await pack(dataMsg([], send, [], knocks.slice(i, i + 200))));
+  const ru = extra.ru ?? [];
+  for (let i = 0; i < ru.length; i += 500) out.push(await pack(dataMsg([], send, [], [], { ru: ru.slice(i, i + 500) })));
   return out;
 }
 

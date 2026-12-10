@@ -27,6 +27,7 @@ import { blockedKeys, unblockSender } from './knocks';
 import { blockAuthor } from './provenance';
 import { enforceTombs, pullTombs } from './moderation';
 import { gcBundles } from './receipts';
+import { gcReunions, loadDeclined, loadReunions, type Reunion } from './reunions';
 
 /** App-wide state. Cases live in IndexedDB; this is the in-memory view the screens read. */
 export const app = $state({
@@ -43,6 +44,8 @@ export const app = $state({
   adoptNo: {} as AdoptNo, // my found cases whose "¿Busca hogar?" I answered "not yet", by id
   contacts: {} as Contacts, // names, trust and validation I keep per key (contacts.ts)
   blocked: new Set() as Set<string>, // keys I blocked (knocks.ts, provenance.ts)
+  reunions: [] as Reunion[], // co-signed reunion records held here (reunions.ts)
+  reunionNo: [] as string[], // pairs whose "¿confirmás?" I answered no
   toast: '',
   toastAction: null as null | { label: string; run: () => void },
   update: null as null | (() => void),
@@ -70,7 +73,9 @@ export function dismissToast() {
 
 export async function reload() {
   const d = await db();
-  const [cases, matches, votes, knocks, contacts, blocked] = await Promise.all([allCases(), d.getAll('matches'), d.getAll('votes'), d.getAll('knocks'), loadContacts(), blockedKeys()]);
+  const [cases, matches, votes, knocks, contacts, blocked, reunions, reunionNo] = await Promise.all([allCases(), d.getAll('matches'), d.getAll('votes'), d.getAll('knocks'), loadContacts(), blockedKeys(), loadReunions(), loadDeclined()]);
+  app.reunions = reunions;
+  app.reunionNo = reunionNo;
   app.contacts = contacts;
   app.blocked = new Set(blocked);
   const linked = linkedImportIds(cases); // the site's copy of a phone case published there: same animal, shown once
@@ -150,7 +155,9 @@ export async function start() {
     await boxOnMyCases().catch((e) => console.warn('box record failed', e));
     await dropLinkedImports().catch((e) => console.warn('linked import cleanup failed', e));
     await enforceTombs().catch((e) => console.warn('moderation cleanup failed', e));
-    await gcBundles(new Set((await allCases()).map((c) => c.au))).catch((e) => console.warn('bundle cleanup failed', e));
+    const held = await allCases();
+    await gcBundles(new Set(held.map((c) => c.au))).catch((e) => console.warn('bundle cleanup failed', e));
+    await gcReunions(new Set(held.map((c) => c.id))).catch((e) => console.warn('reunion cleanup failed', e));
     await reload();
     app.checked = pruneChecked(checked, app.cases.map((c) => c.id));
     if (Object.keys(app.checked).length !== Object.keys(checked).length) await saveChecked(app.checked);
