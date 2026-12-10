@@ -21,6 +21,7 @@
   import SyncSummary from '../components/SyncSummary.svelte';
   import PersonChip from '../components/PersonChip.svelte';
   import { nameOf, verifyCode } from '../lib/contacts';
+  import { checkStaff, linkStaff, loadStaff, NAME_MAX, StaffError, unlinkStaff, type StaffLink } from '../lib/staff';
 
   let area = $state({ ...app.settings.area });
   let importing = $state<ImportProgress | null>(null);
@@ -38,6 +39,54 @@
   $effect(() => {
     if (app.settings.sightings && app.online) void siteConfig().then((c) => (sightStatus = c ? (c.sightings ? 'on' : 'off') : ''));
   });
+
+  // Staff link (lib/staff.ts): shown while the site takes links, or once this phone is linked.
+  const STAFF_PAGE = 'https://misionmascota.org/mi-cuenta/telefonos-del-equipo';
+  let staff = $state<StaffLink | null>(null);
+  let staffOpen = $state(false);
+  let staffCode = $state('');
+  let staffName = $state('');
+  let staffBusy = $state(false);
+  let staffError = $state('');
+  let staffUnlinkAsk = $state(false);
+
+  onMount(async () => {
+    staff = await loadStaff();
+    if (!app.online) return;
+    void siteConfig().then((c) => (staffOpen = !!c?.staff));
+    if (!staff) return;
+    try {
+      staff = await checkStaff();
+    } catch (e) {
+      if (e instanceof StaffError && e.gone) {
+        staff = null;
+        toast(e.message);
+      }
+    }
+  });
+
+  async function staffLink() {
+    staffBusy = true;
+    staffError = '';
+    try {
+      staff = await linkStaff(staffCode, staffName);
+      staffCode = '';
+      toast(`Vinculado a la cuenta de ${staff.user}`);
+    } catch (e) {
+      staffError = e instanceof Error ? e.message : String(e);
+    } finally {
+      staffBusy = false;
+    }
+  }
+
+  async function staffUnlink() {
+    staffBusy = true;
+    const { remote } = await unlinkStaff();
+    staff = null;
+    staffUnlinkAsk = false;
+    staffBusy = false;
+    toast(remote ? 'Teléfono desvinculado' : 'Desvinculado en este teléfono. Sacalo también de tu cuenta en misionmascota.org cuando tengas conexión.', remote ? 3500 : 7000);
+  }
 
   let blocked = $state<{ pk: string; info?: BlockedInfo }[]>([]);
 
@@ -298,6 +347,39 @@
     <button class="btn primary" onclick={runImport} disabled={!app.online}>{app.online ? 'Importar casos' : 'Necesita conexión'}</button>
   {/if}
 </section>
+
+{#if staff || staffOpen}
+  <section class="box" id="equipo">
+    <h2>Equipo de misionmascota.org</h2>
+    {#if staff}
+      <p class="help">Vinculado a la cuenta de <strong>{staff.user}</strong> como «{staff.name}» desde el {new Date(staff.at).toLocaleDateString('es-AR')}. Funciona mientras tu cuenta sea del equipo.</p>
+      <p class="help">Las herramientas del equipo, como revisar los avistajes que llegan desde la app, se suman acá en una próxima versión.</p>
+      {#if staffUnlinkAsk}
+        <p class="help">¿Desvincular este teléfono? Para volver a vincularlo vas a necesitar un código nuevo.</p>
+        <div class="row">
+          <button class="btn" onclick={() => (staffUnlinkAsk = false)} disabled={staffBusy}>Cancelar</button>
+          <button class="btn danger" onclick={staffUnlink} disabled={staffBusy}>Desvincular</button>
+        </div>
+      {:else}
+        <button class="btn" onclick={() => (staffUnlinkAsk = true)}>Desvincular este teléfono</button>
+      {/if}
+    {:else}
+      <p class="help">Si sos del equipo de misionmascota.org, vinculá este teléfono a tu cuenta para usar acá las herramientas del equipo.</p>
+      <p class="help">1. En el sitio, con tu cuenta, entrá a <a href={siteLink(STAFF_PAGE)} target="_blank" rel="noopener">Mi cuenta → Teléfonos del equipo</a> y pedí un código. 2. Escribilo acá.</p>
+      <p class="help">El teléfono hace una clave solo para esto, que nunca sale de él ni va en los respaldos. La clave que firma tus casos no se vincula a tu cuenta.</p>
+      <label>Código
+        <input type="text" bind:value={staffCode} autocomplete="one-time-code" autocapitalize="characters" spellcheck="false" maxlength="12" placeholder="ABCD 2345" />
+      </label>
+      <label>Nombre de este teléfono
+        <input type="text" bind:value={staffName} maxlength={NAME_MAX} placeholder="Por ejemplo: Moto de Ana" />
+      </label>
+      {#if staffError}<p class="help error" role="alert">{staffError}</p>{/if}
+      <button class="btn primary" onclick={staffLink} disabled={!app.online || staffBusy || !staffCode.trim() || !staffName.trim()}>
+        {app.online ? (staffBusy ? 'Vinculando…' : 'Vincular') : 'Necesita conexión'}
+      </button>
+    {/if}
+  </section>
+{/if}
 
 <section class="box">
   <h2>Comparaciones</h2>

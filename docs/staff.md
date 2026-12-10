@@ -102,8 +102,21 @@ Someone else's link cannot hijack it: the code comes only from the logged-in ses
     to anything but staff-only counts as approving it. A pending or rejected sighting can't be processed into a
     `SeenPet`.
   - `GET` status for the app gains `review` (null / pending / approved / rejected); the app ignores it for now.
-- **B, linking.** Site code page, link/unlink endpoints, device list; app staff key and Vincular screen. Behind
-  `staff: false` in the config.
+- **B, linking: built** (site branch `feat/app-staff-link`, app branch `feat/staff-link`). Behind the site switch
+  `MobileAppSettings::staffLink` (off at deploy), sent to the app as `staff` in `app-cases/config`. Details:
+  - Staff = permission `manage posts` (the one the sighting review asks for), checked on every request.
+  - Site: `app_staff_link_codes` (SHA-256 of the code, 10 minutes, one use; a new code voids older unused ones) and
+    `app_staff_keys` (`staff_key`, `name`, `last_used_at`, `revoked_at`). `App\Services\MobileApp\AppStaff` holds
+    every rule: `issueCode`, `link`, `authenticate` (signature within AppCaseSignature's 10-minute window, each
+    signature used once, active key, current permission: 422/401/403), `unlink`.
+  - Page `/mi-cuenta/telefonos-del-equipo` (staff only, 404 while the switch is off): "Pedir un código", linked
+    phones with "Desvincular". Linked from App móvil in the admin panel.
+  - API, signed with the staff key under the app's usual prefix (`mm-app-case/1`): `POST /app-staff/link`
+    (`staff-link` over code and name, 201 with `{name, user, linked_at}`), `/me` (`staff-me`), `/unlink`
+    (`staff-unlink`; also works for an account that lost staff). Throttle 10/min per IP.
+  - App: `lib/staff.ts` (kv `staff`, never in backups), Ajustes → "Equipo de misionmascota.org", shown while the
+    site takes links or once linked. Checks the link at start when online; forgets it on 401/403 and says why.
+    Unlinking offline forgets the key here and asks to remove it on the site too.
 - **C, Revisión.** Queue and action endpoints, app Revisión screen, switch `staff: true`.
 - **Phase 6 (trust.md)** reuses the link flow and the account page for "Soy de la red", adding the phone key and the
   interview.
