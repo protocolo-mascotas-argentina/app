@@ -210,7 +210,7 @@ Closing a case as reunido stays one-sided, as it is today. The co-signed record 
 - Sync summary screen after every sync and file import, and the list in Ajustes.
 - Done: `lib/provenance.ts`, `components/SyncSummary.svelte`, `sync.ts` (`n`, `ps`, `via`, skipped cases), `bundle.ts`
   (`pk`, `ps`), `votes.ts` (blocked voters), `pages/Sync.svelte`, `pages/Settings.svelte` (Casos recibidos),
-  `test/provenance.test.ts`. Not in the backup yet: `sessions`, `dropped`, `carriers`.
+  `test/provenance.test.ts`. `sessions`, `dropped` and `carriers` travel in the backup (merged, never doubled).
 
 ## Phase 2: person page, contacts, ranking removed
 
@@ -226,6 +226,35 @@ Closing a case as reunido stays one-sided, as it is today. The co-signed record 
 - Root and operational keys, tombstone record, Bloom `xb` / `xt`, online fetch, refusal in `fromWire`.
 - Report button. Site side: reports queue in the admin panel, tombstone issuing.
 - Person page: "contenido removido por moderación".
+- Done, with these changes to the plan above:
+  - **Signed text, not CBOR.** Certificates and tombstones are signed as text lines (`mm-moderation/1`, like
+    `AppCaseSignature`): cbor-x writes big integers as floats, which PHP would have to copy exactly.
+    Certificate: `PREFIX, k, op, from, until`. Tombstone: `PREFIX, x, kind, target, author or "", reason, t, until, op`.
+    The wire is a plain object `{kind, target, au, reason, t, until, op, sig, cert: {from, until, sig}}`.
+  - **Reports carry the content, to the site only**: the case as the reporter saw it (`reportDocument`: fields, author,
+    version, public contact, links) and up to 6 thumbnails. Signed `report`: case JSON SHA-256, photo SHA-256s, reason,
+    note SHA-256. The site computes each photo's digest itself (first 16 bytes of SHA-256, hex) for photo removals.
+    Reporting drops the case here at once (kept out like an undo), and can block its author.
+  - **No lifting.** Tombstones last 365 days.
+  - Refused where cases are checked: `applyIncoming` (skipped), `delta` (my own removed cases stay on my phone but never
+    travel), and at start (`enforceTombs`). Checked before the cases of the same message or file.
+  - Pulled at start and on reconnecting, at most every 6 h (kv `tombSince`, `tombAt`). Up to 10 per QR exchange, all on
+    a direct link and in files (`xt`, outside the packer's signature: each tombstone checks itself).
+  - App: `lib/moderation.ts`, `components/ReportCase.svelte`, `config.ts` (`MODERATION_ROOT`, from
+    `VITE_MODERATION_ROOT`; empty obeys nothing), `scripts/moderation-root.mjs`, `test/moderation.test.ts` (with a
+    tombstone signed by the site's PHP code as fixture).
+  - Site: `AppModeration`, `AppModerationKey`, `AppModerationController` (`POST /api/v1/app-moderation/reports`,
+    `GET …/tombstones?since=`), admin `/admin/app-movil/denuncias` (permission `moderate app content`: root, admin,
+    moderator), `MobileAppSettings::acceptReports`, `app:mobile-moderation-key`, `app:purge-app-reports` (daily).
+
+### Setting up the keys
+
+1. On your own computer: `node scripts/moderation-root.mjs gen ~/somewhere-offline/mm-root.json`. Put the public key
+   it prints in `VITE_MODERATION_ROOT` for the app build (or as the default in `src/lib/config.ts`).
+2. On the site: `php artisan app:mobile-moderation-key --new`. Put the seed in `MOBILE_APP_MODERATION_KEY`.
+3. On your computer again: `node scripts/moderation-root.mjs sign ~/somewhere-offline/mm-root.json <public key> 365`.
+   Put the output in `MOBILE_APP_MODERATION_CERT`. Before it expires, repeat 2–3.
+4. Deploy the site: migrations, settings migrations, `RolesPermissionsSeeder`.
 
 ## Phase 4: meeting receipts
 

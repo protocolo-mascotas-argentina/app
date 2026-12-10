@@ -8,6 +8,13 @@ const env = import.meta.env as Record<string, string | undefined>;
 export const TILE_URL = env.VITE_TILE_URL || 'https://tile.openstreetmap.org/{z}/{x}/{y}.png';
 
 
+/**
+ * Public key (base64url Ed25519) of the root that certifies misionmascota.org's moderation keys (lib/moderation.ts).
+ * Its private half is kept offline (scripts/moderation-root.mjs). Empty: this build obeys no removals.
+ * A fork with its own moderators sets its own.
+ */
+export const MODERATION_ROOT = env.VITE_MODERATION_ROOT ?? '';
+
 /** Donation link shown in Ajustes. Empty hides the section. */
 export const DONATE_URL = env.VITE_DONATE_URL ?? 'https://cafecito.app/misionmascota';
 

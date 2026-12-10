@@ -9,6 +9,7 @@ import { applyVotes, toVoteWire, type Vote } from './votes';
 import { applyKnocks, notifyKnocks, toKnockWire, type Knock } from './knocks';
 import { applyFollow } from './follow';
 import { checkFile, newSessionId, signFile, type Session } from './provenance';
+import { applyTombs, loadTombs, type Tomb } from './moderation';
 
 /**
  * A case (or several) as one file, for when the phones cannot connect: sent by WhatsApp, Nearby Share, AirDrop, email.
@@ -25,6 +26,7 @@ export interface Bundle {
   vt?: unknown[]; // VoteWire[]: community votes on pairs (older phones ignore them)
   kn?: unknown[]; // KnockWire[]: knocks to case owners and replies (older phones ignore them)
   f?: string[]; // case ids the sender asks the receiver to follow (follow.ts; older phones ignore it)
+  xt?: Tomb[]; // moderation tombstones (moderation.ts); each checks itself, so they stay out of the packer's signature
   pk?: string; // who packed it (provenance.ts); older phones ignore it
   ps?: Uint8Array; // packer's signature over fileBody (provenance.ts fileTuple)
 }
@@ -50,6 +52,8 @@ export async function bundleBytes(cases: PetCase[], hd = true, votes: Vote[] = [
   if (votes.length) data.vt = votes.map(toVoteWire);
   if (knocks.length) data.kn = knocks.map(toKnockWire);
   if (follow.length) data.f = follow;
+  const tombs = Object.values(await loadTombs());
+  if (tombs.length) data.xt = tombs;
   Object.assign(data, await signFile(fileBody(data)));
   return pack(data);
 }
@@ -129,6 +133,7 @@ export async function importBundle(file: Blob, myPk: string, opts: { hd?: boolea
     data = null;
   }
   if (data?.app !== 'mm-mobile' || data.t !== 'cases' || !Array.isArray(data.c)) throw new Error('El archivo no es un caso de Misión Mascota');
+  await applyTombs(data.xt); // before the cases, so what they remove is refused
   // A file signed by its packer names who sent it; an older or altered one stays anonymous.
   const packer = await checkFile(data.pk, data.ps, fileBody(data));
   const session: Session = { s: newSessionId(), t: Date.now(), p: packer === myPk ? null : packer, k: packer ? 'file' : 'anon', how: 'archivo', ids: [] };

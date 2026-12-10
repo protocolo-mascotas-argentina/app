@@ -37,6 +37,7 @@
   import { toFrames } from '../lib/frames';
   import { dataMsg } from '../lib/sync';
   import PersonChip from '../components/PersonChip.svelte';
+  import ReportCase from '../components/ReportCase.svelte';
   import { LEVEL_LABEL, levelOf, nameOf } from '../lib/contacts';
   import { makeBundleFile, shareFile } from '../lib/bundle';
   import { signCase, MM_AUTHOR } from '../lib/wire';
@@ -53,6 +54,7 @@
   const hidden = $derived(all.filter((m) => discarded.has(m.b.id)));
   const grid = $derived(app.settings.view === 'grid');
   let showHidden = $state(false);
+  let reporting = $state(false);
   let shareFrames = $state<string[] | null>(null);
   let online = $state<OnlineMatch[] | null>(null);
   let searching = $state(false);
@@ -421,12 +423,14 @@
     {:else}
       <button class="btn" onclick={toggleWatch}>{c.watch ? 'Dejar de seguir' : 'Seguir este caso'}</button>
       <button class="btn" onclick={() => toggleChecked(c.id)} aria-pressed={isChecked(c.id)}>{isChecked(c.id) ? 'Quitar revisado' : 'Marcar como revisado'}</button>
+      {#if c.au !== MM_AUTHOR}<button class="btn ghost" onclick={() => (reporting = !reporting)}>Denunciar</button>{/if}
     {/if}
     {#if c.mine || c.watch}
       <button class="btn" onclick={searchOnline} disabled={!app.online || searching}>{searching ? 'Buscando…' : 'Buscar en misionmascota.org'}</button>
     {/if}
     <button class="btn ghost" onclick={exportMeidam}>Exportar MEIDAM-AR</button>
   </div>
+  {#if reporting && !c.mine}<ReportCase {c} onclose={() => (reporting = false)} />{/if}
 
   {#if !c.mine && (c.watch || app.settings.volunteer || trackOf(c.id))}
     {@const tr = trackOf(c.id)}

@@ -49,6 +49,7 @@ export interface SiteConfig {
   accepting: boolean;
   relay?: boolean; // the site carries knocks between phones (lib/relay.ts); missing on older sites
   sightings?: boolean; // the site takes seen cases as sightings (lib/sightings.ts); missing on older sites
+  reports?: boolean; // the site takes reports about received cases (lib/moderation.ts); missing on older sites
   terms_url: string;
   privacy_url: string;
 }
@@ -107,7 +108,7 @@ export function caseDocument(c: PetCase): Record<string, unknown> {
 }
 
 /** The exact text the site checks the signature against (AppCaseSignature::message). */
-export function signedMessage(action: 'submit' | 'close' | 'heartbeat' | 'relay-pull' | 'sighting', au: string, t: number, fields: string[]): string {
+export function signedMessage(action: 'submit' | 'close' | 'heartbeat' | 'relay-pull' | 'sighting' | 'report', au: string, t: number, fields: string[]): string {
   return [PREFIX, action, au, String(t), ...fields].join('\n');
 }
 

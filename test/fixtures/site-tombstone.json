@@ -1,0 +1,18 @@
+{
+    "root": "eyZ6SA5jthHKFp0j48DtaWqE57ojfmTH0xrfLtj0yVk",
+    "tomb": {
+        "kind": "p",
+        "target": "abababababababababababababababab",
+        "au": "BQUFBQUFBQUFBQUFBQUFBQUFBQUFBQUFBQUFBQUFBQU",
+        "reason": "scam",
+        "t": 1765000500000,
+        "until": 4000000000000,
+        "op": "r1tGYSMCfth0L_N0I1KOvf9LuBeav6CKcXJL-oP0WOo",
+        "sig": "w2Xhc9yphk8je1X6Krkw5hKHny8Cn2UgDytTKiyzKb1NIDcevVoR2RENoQBgql8h8DN_Grur91oq6jc8sUAZBQ",
+        "cert": {
+            "from": 1765000000000,
+            "until": 4102444800000,
+            "sig": "b-vVFGLGtugDX-xN8dw-RHW5c4dmcg-RUV_TESArniDVjoXrt08FUMsUvvhHBFzX5pYbwnP4KVW5-hLLNGmQCA"
+        }
+    }
+}

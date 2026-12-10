@@ -6,6 +6,7 @@
   import { LEVEL_HELP, LEVEL_LABEL, NAME_MAX, NOTE_MAX, levelOf, nameOf, verifyCode } from '../lib/contacts';
   import { loadCarriers, undoCarrier, type Carried } from '../lib/provenance';
   import { MM_AUTHOR } from '../lib/wire';
+  import { loadTombs, tombsAbout } from '../lib/moderation';
 
   /**
    * One key, named or not (docs/trust.md): my name, trust and note for it, how sure I am who it is, and plain facts
@@ -26,6 +27,7 @@
   let name = $state('');
   let note = $state('');
   let carried = $state<Carried | null>(null);
+  let removed = $state(0);
   let confirmBlock = $state(false);
   let confirmUndo = $state(false);
   let busy = $state(false);
@@ -34,7 +36,10 @@
     name = contact?.name ?? '';
     note = contact?.note ?? '';
   });
-  onMount(async () => (carried = (await loadCarriers())[pk] ?? null));
+  onMount(async () => {
+    carried = (await loadCarriers())[pk] ?? null;
+    removed = tombsAbout(pk, await loadTombs()).length;
+  });
 
   const day = (t: number) => new Date(t).toLocaleDateString('es-AR', { dateStyle: 'medium' });
   const casos = (n: number) => `${n} caso${n === 1 ? '' : 's'}`;
@@ -134,7 +139,8 @@
         {#if theirs.length}<li>Publicó {casos(theirs.length)} que tenés acá{open.length !== theirs.length ? `, ${open.length} activo${open.length === 1 ? '' : 's'}` : ''}.</li>{/if}
         {#if firstSeen < Infinity}<li>Te llegó algo suyo por primera vez el {day(firstSeen)}.</li>{/if}
         {#if carried}<li>Te pasó {casos(carried.n)} de otras personas{carried.x ? `; deshiciste o bloqueaste ${carried.x}` : ''}.</li>{/if}
-        {#if !theirs.length && !carried}<li>Nada todavía.</li>{/if}
+        {#if removed}<li class="bad">misionmascota.org quitó contenido suyo por moderación ({removed}).</li>{/if}
+        {#if !theirs.length && !carried && !removed}<li>Nada todavía.</li>{/if}
       </ul>
       {#if broughtHere}
         <button class="btn small" class:danger={confirmUndo} disabled={busy} onclick={undoBrought}>
@@ -222,6 +228,10 @@
   .facts {
     margin: 0 0 0.6rem;
     padding-left: 1.1rem;
+  }
+  .facts .bad {
+    color: var(--accent);
+    font-weight: 600;
   }
   .facts li {
     margin: 0.25rem 0;

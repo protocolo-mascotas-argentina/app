@@ -11,6 +11,7 @@ import type { Interest, PetCase } from './types';
 import { toVoteWire, voteBloom, voteDelta, type Vote, type VoteWire } from './votes';
 import { blockedKeys, knockBloom, knockDelta, toKnockWire, type Knock, type KnockWire } from './knocks';
 import { droppedKeys, loadDropped } from './provenance';
+import { isRemoved, tombBloom, tombIndex, type Tomb } from './moderation';
 import type { Via } from './types';
 
 /** First QR (A → B) and reply QR (B → A). */
@@ -27,6 +28,7 @@ export interface Hello {
   kb?: BloomData; // knocks this phone holds; missing means it does not understand knocks
   n?: Uint8Array; // random nonce the other side signs to prove its key (provenance.ts); missing on older phones
   ps?: Uint8Array; // reply only: B's proof over A's nonce
+  xb?: BloomData; // moderation tombstones this phone holds (moderation.ts); missing on older phones
 }
 /** Cases (any direction, also a single shared case). */
 export interface Data {
@@ -37,6 +39,7 @@ export interface Data {
   kn?: KnockWire[]; // knocks to case owners and their replies; older phones ignore them
   f?: string[]; // case ids the sender asks the receiver to follow (follow.ts); older phones ignore it
   ps?: Uint8Array; // from A in a live sync: A's proof over B's nonce (provenance.ts)
+  xt?: Tomb[]; // moderation tombstones (moderation.ts); each checks itself; older phones ignore them
 }
 /** Direct connection, second round: photo digests this phone lacks. */
 export interface Want {
@@ -64,6 +67,7 @@ export interface Request {
   g?: 1;
   vb?: BloomData;
   kb?: BloomData;
+  xb?: BloomData;
 }
 export type Msg = Hello | Data | Want | Blobs | Request;
 export const MAX_WANT = 400;
@@ -77,7 +81,7 @@ export async function hello(
   const cases = await allCases();
   // Cases this phone undid go in the filter too, so peers stop offering them.
   const have = [...cases.map(haveKey), ...droppedKeys(await loadDropped())];
-  const h: Hello = { t, v: 1, pk: (await identity()).pk, i: interest, b: makeBloom(have), r: rtc, g: 1, vb: await voteBloom(), kb: await knockBloom() };
+  const h: Hello = { t, v: 1, pk: (await identity()).pk, i: interest, b: makeBloom(have), r: rtc, g: 1, vb: await voteBloom(), kb: await knockBloom(), xb: await tombBloom() };
   if (opts.hd === false) h.nh = 1;
   if (opts.n) h.n = opts.n;
   if (opts.ps) h.ps = opts.ps;
@@ -103,7 +107,7 @@ export async function readRequest(param: string): Promise<Request | null> {
     const b = m?.b;
     if (m?.t !== 'p' || m.v !== 1 || typeof m.pk !== 'string' || !b || !(b.b instanceof Uint8Array) || typeof b.m !== 'number') return null;
     const bloom = (x: { b?: unknown; m?: unknown } | undefined) => (x?.b instanceof Uint8Array && typeof x.m === 'number' ? { ...x, b: own(x.b) } as BloomData : undefined);
-    return { ...m, b: { ...b, b: own(b.b) }, vb: bloom(m.vb), kb: bloom(m.kb) } as Request;
+    return { ...m, b: { ...b, b: own(b.b) }, vb: bloom(m.vb), kb: bloom(m.kb), xb: bloom(m.xb) } as Request;
   } catch {
     return null;
   }
@@ -134,8 +138,10 @@ export async function delta(peer: Hello | { b: BloomData; i: Interest | null; nh
   const now = Date.now();
   const has = (k: string) => bloomHas(peer.b, k);
   const hd = send.hd && !peer.nh;
+  const idx = await tombIndex();
   const out = (await allCases())
     .filter((c) => c.exp > now && c.hops < MAX_HOPS)
+    .filter((c) => !isRemoved(c, idx)) // removed by moderation: my own copy stays here but travels no more
     .filter((c) => c.st === 'A' || now - c.t < 30 * DAY) // closed cases travel a while, so copies get closed too
     .filter((c) => relevant(c, peer.i))
     .filter((c) => !peerHas(has, c, send.photos && !!c.photo, hd && !!c.hd, !!peer.g && !!c.gal?.length))
@@ -156,17 +162,20 @@ export function knocksFor(peer: { kb?: BloomData; i: Interest | null }, limit?: 
   return knockDelta(peer.kb, (c) => relevant(c, peer.i), limit);
 }
 
-export function dataMsg(cases: PetCase[], send: Send, votes: Vote[] = [], knocks: Knock[] = [], ps?: Uint8Array): Data {
+export function dataMsg(cases: PetCase[], send: Send, votes: Vote[] = [], knocks: Knock[] = [], ps?: Uint8Array, tombs: Tomb[] = []): Data {
   const m: Data = { t: 'd', v: 1, c: cases.map((c) => toWire(c, { photo: send.photos, hd: send.hd })) };
   if (votes.length) m.vt = votes.map(toVoteWire);
   if (knocks.length) m.kn = knocks.map(toKnockWire);
   if (ps) m.ps = ps;
+  if (tombs.length) m.xt = tombs;
   return m;
 }
 
 /** Packs cases for the data channel, ~256 KB per message (the channel splits big messages itself). */
-export async function packBatches(cases: PetCase[], send: Send, maxBytes = 256 * 1024, votes: Vote[] = [], knocks: Knock[] = [], ps?: Uint8Array): Promise<Uint8Array[]> {
+export async function packBatches(cases: PetCase[], send: Send, maxBytes = 256 * 1024, votes: Vote[] = [], knocks: Knock[] = [], ps?: Uint8Array, tombs: Tomb[] = []): Promise<Uint8Array[]> {
   const out: Uint8Array[] = [];
+  // Tombstones first, so the receiver refuses what they remove before the cases arrive.
+  for (let i = 0; i < tombs.length; i += 500) out.push(await pack(dataMsg([], send, [], [], ps, tombs.slice(i, i + 500))));
   let batch: PetCase[] = [];
   let size = 0;
   for (const c of cases) {
@@ -205,12 +214,13 @@ export async function applyIncoming(wires: unknown[], myPk?: string, opts: { hd?
   const res: ApplyResult = { added: 0, updated: 0, rejected: 0, skipped: 0, ids: [], fresh: [] };
   const blocked = new Set(await blockedKeys());
   const dropped = await loadDropped();
+  const removed = await tombIndex();
   const now = Date.now();
   const checked: PetCase[] = [];
   for (const w of wires) {
     const c = await fromWire(w);
     if (!c || c.hops > MAX_HOPS) res.rejected++;
-    else if (blocked.has(c.au) || (dropped[c.id] && dropped[c.id].exp > now)) res.skipped++;
+    else if (blocked.has(c.au) || (dropped[c.id] && dropped[c.id].exp > now) || isRemoved(c, removed)) res.skipped++;
     else checked.push(opts.hd === false ? { ...c, hd: null } : c);
   }
   const d = await db();

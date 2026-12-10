@@ -16,6 +16,7 @@
   import { applyFollow } from '../lib/follow';
   import { checkProof, makeProof, markMet, newNonce, newSessionId, saveSession, viaOf, type Session } from '../lib/provenance';
   import NameAsk from '../components/NameAsk.svelte';
+  import { applyTombs, tombDelta } from '../lib/moderation';
   import SyncSummary from '../components/SyncSummary.svelte';
   import type { Data } from '../lib/sync';
 
@@ -50,6 +51,7 @@
   const QR_BUDGET = 48 * 1024; // keeps the animated code under ~20 s
   const QR_VOTES = 40; // ~170 B each; the rest wait for a direct connection or the next sync
   const QR_KNOCKS = 8; // up to ~1.3 KB each
+  const QR_TOMBS = 10; // ~450 B each; the rest wait for a direct connection, a file or the site
 
   /** What goes in the QR data code: votes first (small), then as many cases as still fit. */
   async function qrData() {
@@ -57,10 +59,11 @@
     const votes = await votesFor(peerHello!, QR_VOTES);
     const knocks = await knocksFor(peerHello!, QR_KNOCKS);
     const kbytes = knocks.reduce((n, x) => n + 180 + x.box.length, 0);
-    const cases = await delta(peerHello!, { ...send, maxBytes: QR_BUDGET - 170 * votes.length - kbytes });
+    const tombs = await tombDelta(peerHello!.xb, QR_TOMBS);
+    const cases = await delta(peerHello!, { ...send, maxBytes: QR_BUDGET - 170 * votes.length - kbytes - 450 * tombs.length });
     result.sent = cases.length;
     result.via = 'QR';
-    await show(dataMsg(cases, send, votes, knocks, myProof));
+    await show(dataMsg(cases, send, votes, knocks, myProof, tombs));
   }
   const interest = () => interestOf(app.settings);
 
@@ -188,7 +191,8 @@
       result.sent = cases.length;
       const votes = await votesFor(peerHello!);
       const knocks = await knocksFor(peerHello!);
-      await sendAll(ch, await packBatches(cases, send, undefined, votes, knocks, myProof), (sent, total) => (progress = total ? sent / total : 1));
+      const tombs = await tombDelta(peerHello!.xb);
+      await sendAll(ch, await packBatches(cases, send, undefined, votes, knocks, myProof, tombs), (sent, total) => (progress = total ? sent / total : 1));
       for (const raw of await inbox.next()) {
         const msg = (await unpack(raw)) as Msg;
         if (msg.t === 'd') await receive(msg);
@@ -244,6 +248,7 @@
 
   async function receive(msg: Data) {
     await provePeer(msg.ps); // before the cases, so they get the proven key
+    await applyTombs(msg.xt); // before the cases too, so what they remove is refused
     const wires = Array.isArray(msg.c) ? msg.c : [];
     const r = await applyIncoming(wires, app.pk, { hd: app.settings.hdPhotos, via: viaOf(rec) });
     rec.ids.push(...r.fresh);

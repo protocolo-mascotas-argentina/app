@@ -176,6 +176,9 @@ export async function undoSession(s: string): Promise<number> {
   return n;
 }
 
+/** Drops one case and keeps it out (after reporting it, for one). */
+export const dropCase = (c: PetCase) => drop([c]);
+
 /** Undoes every case a peer brought first, in any session still on this phone. */
 export async function undoCarrier(p: string): Promise<number> {
   return drop((await (await db()).getAll('cases')).filter((c) => c.via?.p === p));
@@ -233,4 +236,58 @@ export async function blockAuthor(pk: string, caseId?: string): Promise<number> 
   await tx.done;
   changed();
   return cases.length;
+}
+
+// ── backup ───────────────────────────────────────────────────
+
+const str = (x: unknown): x is string => typeof x === 'string' && x.length > 0 && x.length < 200;
+const pos = (x: unknown): x is number => typeof x === 'number' && Number.isFinite(x) && x >= 0;
+const KINDS: ViaKind[] = ['peer', 'file', 'anon'];
+
+/** A backup's sessions into mine: same id joins its case lists, the rest are added; then pruned. Junk is ignored. */
+export function mergeSessions(mine: Session[], theirs: unknown, now = Date.now()): Session[] {
+  const out = new Map(mine.map((x) => [x.s, { ...x, ids: [...x.ids] }]));
+  for (const x of Array.isArray(theirs) ? theirs : []) {
+    if (!x || !str(x.s) || !pos(x.t) || !Array.isArray(x.ids)) continue;
+    const ids = x.ids.filter(str).slice(0, 5000);
+    const e = out.get(x.s);
+    if (e) e.ids = [...new Set([...e.ids, ...ids])];
+    else out.set(x.s, { s: x.s, t: x.t, p: str(x.p) ? x.p : null, k: KINDS.includes(x.k) ? x.k : 'anon', how: typeof x.how === 'string' ? x.how.slice(0, 40) : '', ids });
+  }
+  return pruneSessions([...out.values()], now);
+}
+
+/** A backup's undone cases into mine: per case, the higher version and later expiry stay. */
+export function mergeDropped(mine: Record<string, Dropped>, theirs: unknown, now = Date.now()): Record<string, Dropped> {
+  const out = { ...mine };
+  if (theirs && typeof theirs === 'object') {
+    for (const [id, x] of Object.entries(theirs as Record<string, unknown>)) {
+      const d = x as Partial<Dropped> | null;
+      if (!str(id) || !d || !pos(d.v) || !pos(d.exp)) continue;
+      const e = out[id];
+      out[id] = e ? { v: Math.max(e.v, d.v), exp: Math.max(e.exp, d.exp) } : { v: d.v, exp: d.exp };
+    }
+  }
+  return pruneDropped(out, now);
+}
+
+/** A backup's carrier counts into mine: the higher count per field, so restoring on the same phone never doubles them. */
+export function mergeCarriers(mine: Record<string, Carried>, theirs: unknown): Record<string, Carried> {
+  const out = { ...mine };
+  if (theirs && typeof theirs === 'object') {
+    for (const [p, x] of Object.entries(theirs as Record<string, unknown>)) {
+      const c = x as Partial<Carried> | null;
+      if (!str(p) || !c || !pos(c.n) || !pos(c.x)) continue;
+      const e = out[p] ?? { n: 0, x: 0 };
+      out[p] = { n: Math.max(e.n, c.n), x: Math.max(e.x, c.x) };
+    }
+  }
+  return Object.fromEntries(Object.entries(out).sort((a, b) => b[1].n - a[1].n).slice(0, 500));
+}
+
+/** Restores provenance from a backup file (backup.ts). */
+export async function importProvenance(data: { sessions?: unknown; dropped?: unknown; carriers?: unknown }): Promise<void> {
+  if (data.sessions) await kvSet('sessions', mergeSessions(await loadSessions(), data.sessions));
+  if (data.dropped) await kvSet('dropped', mergeDropped(await loadDropped(), data.dropped));
+  if (data.carriers) await kvSet('carriers', mergeCarriers(await loadCarriers(), data.carriers));
 }

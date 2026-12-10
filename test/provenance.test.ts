@@ -111,3 +111,22 @@ describe('pruning', () => {
     expect(droppedKeys(d)).toEqual(['A@2']);
   });
 });
+
+describe('backup merge', async () => {
+  const { mergeSessions, mergeDropped, mergeCarriers } = await import('../src/lib/provenance');
+  it('joins sessions by id and ignores junk', () => {
+    const now = Date.now();
+    const mine = [{ s: 'a', t: now, p: null, k: 'anon' as const, how: 'QR', ids: ['1'] }];
+    const out = mergeSessions(mine, [{ s: 'a', t: now, ids: ['2', 3] }, { s: 'b', t: now - 5, p: 'P', k: 'peer', how: 'x', ids: ['9'] }, { s: 'c' }, 'junk'], now);
+    expect(out.map((x) => [x.s, x.ids])).toEqual([['a', ['1', '2']], ['b', ['9']]]);
+    expect(out[1]).toMatchObject({ p: 'P', k: 'peer' });
+  });
+  it('keeps the higher version and later expiry of an undone case', () => {
+    const now = Date.now();
+    const out = mergeDropped({ X: { v: 1, exp: now + 10 } }, { X: { v: 3, exp: now + 5 }, Y: { v: 1, exp: now - 1 }, Z: { v: 'x' } }, now);
+    expect(out).toEqual({ X: { v: 3, exp: now + 10 } });
+  });
+  it('never doubles carrier counts when restoring on the same phone', () => {
+    expect(mergeCarriers({ P: { n: 5, x: 1 } }, { P: { n: 5, x: 2 }, Q: { n: 1, x: 0 }, R: { n: -1, x: 0 } })).toEqual({ P: { n: 5, x: 2 }, Q: { n: 1, x: 0 } });
+  });
+});
