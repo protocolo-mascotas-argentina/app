@@ -85,7 +85,15 @@ The site dedupes by (petId, receiverPk); either path, first one wins.
     (light), both off at deploy, in the admin pages for the app and for velitas.
   - App: `src/lib/spread.ts`, hourly while online. Setting "Constancias de la red" (`spread`, on): off sends only
     receipts about my own cases (author path). Sends the meeting receipts about me and the kept bundles of receivers.
-- **C, UI and switch-on:** wall tile and post page display, family dashboard, reunion credit; staff turn it on.
+- **C, UI and switch-on:** wall tile and post page display, family dashboard, reunion credit; staff turn it on. Done:
+  - Site: the velitas card on the post page shows network velitas in a box of their own (📱, not flames: flames mean
+    "the family is still searching"): strangers see the burning ones, the family also the total and a nudge to keep
+    passing it on, a reunited post the total. Wall tile: a 📱 N chip beside the family's flames, from the same batch
+    query (`Velitas::networkLitCounts`). Family dashboard: "Llegó en persona a N teléfonos". All hidden while
+    `networkEnabled` is off.
+  - App: a carrier is told once when a case it passed on ends reunited (notification, else toast;
+    `creditReunions`), and its person page counts how many went home.
+  - Not done: "N subieron en el muro" on the carrier's phone; the phone does not learn which network velitas lit.
 
 ## Open
 

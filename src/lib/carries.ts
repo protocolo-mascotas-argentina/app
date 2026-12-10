@@ -219,3 +219,39 @@ export function myTally(me: string, list: Carry[]): { cases: number; phones: num
   const given = list.filter((x) => x.giver === me);
   return { cases: new Set(given.map((x) => x.c)).size, phones: given.length };
 }
+
+// ── reunion credit ───────────────────────────────────────────
+
+const CREDITED = 'carryCredited'; // kv: case ids whose reunion I was already told about
+
+/** Cases I passed on to someone that are now reunited, as far as this phone holds them. */
+export function movedAndReunited(me: string, list: Carry[], cases: Pick<PetCase, 'id' | 'st' | 'mine'>[]): string[] {
+  const given = new Set(list.filter((x) => x.giver === me).map((x) => x.c));
+  return cases.filter((c) => c.st === 'R' && !c.mine && given.has(c.id)).map((c) => c.id);
+}
+
+/**
+ * Tells me once about each case I helped move that ended reunited: the close already travels to every phone that holds
+ * it. A notification when allowed, else a toast through `say`. Returns the ids told about now.
+ */
+let crediting: Promise<string[]> = Promise.resolve([]);
+export function creditReunions(me: string, list: Carry[], cases: PetCase[], say: (text: string, id: string) => void): Promise<string[]> {
+  crediting = crediting.catch(() => []).then(() => credit(me, list, cases, say)); // one at a time: reloads come in bursts
+  return crediting;
+}
+
+async function credit(me: string, list: Carry[], cases: PetCase[], say: (text: string, id: string) => void): Promise<string[]> {
+  const done = new Set(await kvGet<string[]>(CREDITED, []));
+  const fresh = movedAndReunited(me, list, cases).filter((id) => !done.has(id));
+  if (!fresh.length) return [];
+  await kvSet(CREDITED, [...done, ...fresh].slice(-2000));
+  const byId = new Map(cases.map((c) => [c.id, c]));
+  const reg = typeof Notification !== 'undefined' && Notification.permission === 'granted' ? await navigator.serviceWorker?.getRegistration() : undefined;
+  for (const id of fresh.slice(0, 3)) {
+    const name = byId.get(id)?.name?.trim();
+    const text = `${name || 'Un caso'} que ayudaste a mover volvió a casa. ¡Gracias por pasarlo!`;
+    if (reg) await reg.showNotification('Reencuentro', { body: text, icon: './icons/icon-192.png', tag: `credit|${id}`, data: { url: `./#/caso/${encodeURIComponent(id)}` } });
+    else say(text, id);
+  }
+  return fresh;
+}

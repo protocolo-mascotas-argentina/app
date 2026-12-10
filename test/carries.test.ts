@@ -126,3 +126,21 @@ describe('carry receipts', () => {
     expect(kept[0].giver).toBe('ME');
   });
 });
+
+describe('reunion credit', () => {
+  it('tells me once about each case I passed on that went home', async () => {
+    reset([]);
+    const mk = (c: string, giver: string): import('../src/lib/carries').Carry =>
+      ({ k: `${c}|r`, c, pet: 1, giver, receiver: 'r', week: '2025-W40', w: [[], new Uint8Array(), new Uint8Array()] });
+    const list = [mk(ID, G.pk), mk(ID2, X.pk)];
+    const home = [{ ...lost, st: 'R', name: 'Toby' }, { ...noPost, st: 'R' }] as PetCase[];
+    expect(C.movedAndReunited(G.pk, list, home)).toEqual([ID]);
+    expect(C.movedAndReunited(G.pk, list, [{ ...lost, st: 'R', mine: 1 }] as PetCase[])).toEqual([]); // my own case: not a credit
+    const said: string[] = [];
+    await Promise.all([
+      C.creditReunions(G.pk, list, home, (t) => said.push(t)),
+      C.creditReunions(G.pk, list, home, (t) => said.push(t)), // a burst of reloads
+    ]);
+    expect(said).toEqual(['Toby que ayudaste a mover volvió a casa. ¡Gracias por pasarlo!']);
+  });
+});

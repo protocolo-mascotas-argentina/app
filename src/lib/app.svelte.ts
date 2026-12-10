@@ -29,7 +29,7 @@ import { enforceTombs, pullTombs } from './moderation';
 import { gcBundles } from './receipts';
 import { gcReunions, loadDeclined, loadReunions, type Reunion } from './reunions';
 import { syncSpread } from './spread';
-import { gcCarries, loadCarries, type Carry } from './carries';
+import { creditReunions, gcCarries, loadCarries, type Carry } from './carries';
 import { fetchMyAtt, gcAtts } from './attest';
 
 /** App-wide state. Cases live in IndexedDB; this is the in-memory view the screens read. */
@@ -90,6 +90,7 @@ export async function reload() {
   app.matches = matches;
   app.votes = tally(votes, app.pk);
   app.knocks = knocks.sort((a, b) => a.t - b.t);
+  void creditReunions(app.pk, carries, cases, (text) => toast(text, 6000)); // cases I helped move that went home
 }
 
 /** Puts my box record on my cases that lack it, so others can knock. Not a new version: the record is signed apart. */
