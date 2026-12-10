@@ -31,6 +31,7 @@ export interface SentSighting {
   v?: number; // the case version it refused; a new version is tried again
   review?: Review | null; // where it stands in the site's review window (null: it never went in)
   checked?: number; // when `review` was last asked, ms
+  archived?: boolean; // the site pruned it after months without news (PetPostPruner): nothing more will change
 }
 
 /** Why sending failed, in words for the person: the site's own reasons, or ours. */
@@ -113,7 +114,13 @@ export async function sendSighting(c: PetCase): Promise<SentSighting> {
     await kvSet(key(c.id), { id: null, at: Date.now(), refused: reasons[0], reasons, v: c.v } satisfies SentSighting);
     throw new SightingError(reasons);
   }
-  const sent: SentSighting = { id: body?.id ?? null, at: Date.now(), review: reviewOf(body?.review), checked: Date.now() };
+  const sent: SentSighting = {
+    id: body?.id ?? null,
+    at: Date.now(),
+    review: reviewOf(body?.review),
+    checked: Date.now(),
+    ...(body?.status === 'archived' ? { archived: true } : {}),
+  };
   await kvSet(key(c.id), sent);
   return sent;
 }
@@ -215,16 +222,26 @@ async function resendNow(c: PetCase, now: number): Promise<ResendResult> {
 }
 
 const CHECK_GAP = 10 * 60_000; // asking again sooner tells nothing new: a moderator or the window's end
+export const ARCHIVE_AFTER = 30 * DAY; // the site never prunes a sighting sooner (PruningSettings::seenAfterDays ≥ 30)
+const ARCHIVE_GAP = DAY; // after review only archiving is left to learn: once a day is plenty
+
+/** Whether asking the site can tell anything new about this sighting now. */
+function worthAsking(s: SentSighting, now: number): boolean {
+  if (s.archived) return false;
+  const settled = !!s.review && s.review !== 'pending';
+  if (settled && now - s.at < ARCHIVE_AFTER) return false;
+  return !s.checked || now - s.checked >= (settled ? ARCHIVE_GAP : CHECK_GAP);
+}
 
 /**
- * Asks the site where a sighting stands now (in review, out, kept back), for its page. Only while it can still change
- * (pending, or never asked), at most every few minutes; quiet when offline. Returns the kept record, updated.
+ * Asks the site where a sighting stands now (in review, out, kept back, archived), for its page. In review or never
+ * asked: at most every few minutes. Settled: only once it is old enough to be archived, once a day. Archived: never
+ * again. Quiet when offline. Returns the kept record, updated.
  */
 export async function refreshSighting(caseId: string, now = Date.now()): Promise<SentSighting | null> {
   const s = await getSentSighting(caseId);
   if (!s?.id || s.refused || !navigator.onLine) return s;
-  if (s.review && s.review !== 'pending') return s;
-  if (s.checked && now - s.checked < CHECK_GAP) return s;
+  if (!worthAsking(s, now)) return s;
   const { pk } = await identity();
   const t = Date.now();
   const ids = [s.id];
@@ -236,8 +253,12 @@ export async function refreshSighting(caseId: string, now = Date.now()): Promise
       body: JSON.stringify({ au: pk, t, sig, ids }),
     });
     if (!res.ok) return s;
-    const found = ((await res.json()) as { sightings?: { id: number; review?: unknown }[] }).sightings?.find((x) => x.id === s.id);
-    const next: SentSighting = { ...s, checked: now, ...(found ? { review: reviewOf(found.review) } : {}) };
+    const found = ((await res.json()) as { sightings?: { id: number; status?: unknown; review?: unknown }[] }).sightings?.find((x) => x.id === s.id);
+    // Archived answers carry no review: keep the last one, it says how the sighting went out.
+    const next: SentSighting =
+      found?.status === 'archived'
+        ? { ...s, checked: now, archived: true }
+        : { ...s, checked: now, ...(found ? { review: reviewOf(found.review) } : {}) };
     await kvSet(key(caseId), next);
     return next;
   } catch {

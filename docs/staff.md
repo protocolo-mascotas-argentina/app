@@ -194,6 +194,11 @@ app says so where it matters, so people know linking gets their sightings out fa
     not staff; only a 401 forgets it. `cosign()` adds `ak` + `asig` to every sighting while linked; a refused `asig`
     is retried later, never kept as a refusal. `SentSighting.review` from the send, refreshed on the case page
     while pending (every 10 minutes at most).
+- **Archived sightings** (site rule 36, `PetPostPruner`): the site prunes seen posts quiet for
+  `PruningSettings::seenAfterDays` (≥ 30, default 90). Their sighting then answers `status: "archived"`,
+  `review: null`, from both `POST /app-sightings` (a resend keeps no new sighting) and `/status`. The app keeps
+  `SentSighting.archived` (and the last review), says so on the case page and stops asking. A settled sighting is
+  asked about only once it is `ARCHIVE_AFTER` (30 days) old, once a day.
   - Messages: after saving a new seen case (linked: "se publica al instante… con tu cuenta"; not linked: "lo revisa
     el equipo (hasta N h)… con tu cuenta vinculada se publica al instante" with **Vincular**); the case page (en
     revisión / publicado con tu cuenta / publicado tras revisión / no se publicó, with "Vinculá tu cuenta" while in

@@ -107,7 +107,7 @@
       void getSentSighting(cur.id).then((s) => {
         if (!live) return;
         sent = s;
-        if (s?.review === 'pending' || (s && !s.refused && !s.review)) void refreshSighting(cur.id).then((r) => live && (sent = r));
+        if (s && !s.refused && !s.archived) void refreshSighting(cur.id).then((r) => live && (sent = r));
       });
     sendReasons = [];
     return () => (live = false);
@@ -507,7 +507,9 @@
 
   {#if c.mine && c.src === 'me' && c.kind === 'S'}
     {#if sent && !sent.refused}
-      {#if sent.review === 'pending'}
+      {#if sent.archived}
+        <p class="help">Archivado en misionmascota.org: pasaron meses sin novedades y ya no se muestra allá (mandado el {sentDay(sent.at)}). Sigue viajando de teléfono a teléfono.</p>
+      {:else if sent.review === 'pending'}
         <p class="help">En revisión en misionmascota.org: el equipo lo mira antes de mostrarlo{reviewHours ? ` (hasta ${reviewHours} h desde el ${sentDay(sent.at)})` : ''}.</p>
         {#if linkOffer}<p class="help"><a href="#/ajustes?seccion=cuenta">Vinculá tu cuenta</a> y tus próximos avistajes se publican al instante.</p>{/if}
       {:else if sent.review === 'trusted'}

@@ -17,7 +17,7 @@ vi.mock('../src/lib/staff', () => ({
   cosign: async () => (linked ? { ak: 'A'.repeat(43), asig: 'S'.repeat(86) } : null),
 }));
 
-const { flushSightings, resendSighting, RESEND_GAP, getSentSighting, refreshSighting } = await import('../src/lib/sightings');
+const { flushSightings, resendSighting, RESEND_GAP, getSentSighting, refreshSighting, ARCHIVE_AFTER } = await import('../src/lib/sightings');
 const { siteConfig } = await import('../src/lib/publish');
 
 const DAY = 86400000;
@@ -148,5 +148,30 @@ describe('flushing sightings', () => {
     expect(asked).toBe(1);
     expect((await refreshSighting('I', Date.now() + 60 * 60_000))?.review).toBe('approved'); // settled: not asked again
     expect(asked).toBe(1);
+  });
+
+  it('learns once a settled sighting is archived, only when it is old enough, and stops asking', async () => {
+    reply = () => Response.json({ id: 6, review: 'trusted' }, { status: 201 });
+    await resendSighting(seen('J'), true);
+    let asked = 0;
+    vi.stubGlobal('fetch', async (url: string) => {
+      if (url.endsWith('/app-sightings/status')) asked++;
+      return Response.json({ sightings: [{ id: 6, status: 'archived', review: null }] });
+    });
+    const t = Date.now();
+    expect((await refreshSighting('J', t + 10 * DAY))?.archived).toBeUndefined(); // too young to be pruned
+    expect(asked).toBe(0);
+    const r = await refreshSighting('J', t + ARCHIVE_AFTER + DAY);
+    expect(r).toMatchObject({ archived: true, review: 'trusted' });
+    expect(asked).toBe(1);
+    await refreshSighting('J', t + ARCHIVE_AFTER + 10 * DAY);
+    expect(asked).toBe(1);
+  });
+
+  it('a case the site already archived answers archived when sent again', async () => {
+    reply = () => Response.json({ id: 7, status: 'archived', review: null }, { status: 200 });
+    const r = await resendSighting(seen('K'), true);
+    expect(r).toMatchObject({ ok: true, sent: { id: 7, archived: true } });
+    expect((await getSentSighting('K'))?.archived).toBe(true);
   });
 });
