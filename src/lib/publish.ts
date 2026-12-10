@@ -110,7 +110,7 @@ export function caseDocument(c: PetCase): Record<string, unknown> {
 }
 
 /** The exact text the site checks the signature against (AppCaseSignature::message). */
-export type SignedAction = 'submit' | 'close' | 'heartbeat' | 'relay-pull' | 'sighting' | 'report' | 'attest' | 'staff-link' | 'staff-me' | 'staff-unlink';
+export type SignedAction = 'submit' | 'close' | 'heartbeat' | 'relay-pull' | 'sighting' | 'report' | 'attest' | 'staff-link' | 'staff-me' | 'staff-unlink' | 'staff-queue' | 'staff-act';
 export function signedMessage(action: SignedAction, au: string, t: number, fields: string[]): string {
   return [PREFIX, action, au, String(t), ...fields].join('\n');
 }

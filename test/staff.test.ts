@@ -84,3 +84,35 @@ describe('staff link', () => {
     expect(await S.loadStaff()).toBeNull();
   });
 });
+
+describe('staff review', () => {
+  it('signs the page and the verdict, and reports who got there first', async () => {
+    answer(201, { name: 'Moto', user: 'Ana' });
+    await S.linkStaff('ABCD2345', 'Moto');
+    answer(200, { items: [{ id: 7 }], page: 1, more: false, total: 1 });
+    expect((await S.fetchQueue(1)).total).toBe(1);
+    expect(await verifies(calls[1], 'staff-queue', ['1'])).toBe(true);
+
+    answer(200, { status: 'rejected' });
+    await S.reviewSighting(7, 'reject', 'spam');
+    expect(calls[2].body).toMatchObject({ id: 7, verdict: 'reject', reason: 'spam' });
+    expect(await verifies(calls[2], 'staff-act', ['7', 'reject', 'spam'])).toBe(true);
+
+    answer(200, { status: 'approved' });
+    await S.reviewSighting(8, 'approve');
+    expect(calls[3].body.reason).toBeUndefined();
+    expect(await verifies(calls[3], 'staff-act', ['8', 'approve', ''])).toBe(true);
+
+    answer(409, { message: 'Ya estaba revisado.', status: 'approved', by: 'Beto' });
+    await expect(S.reviewSighting(8, 'approve')).rejects.toMatchObject({ status: 'approved', by: 'Beto' });
+    await expect(S.reviewSighting(9, 'reject')).rejects.toThrow(/por qué/);
+  });
+
+  it('forgets the link when the account left the team', async () => {
+    answer(201, { name: 'Moto', user: 'Ana' });
+    await S.linkStaff('ABCD2345', 'Moto');
+    answer(403, { message: 'Tu cuenta ya no es del equipo de misionmascota.org.' });
+    await expect(S.fetchQueue()).rejects.toMatchObject({ gone: true });
+    expect(await S.loadStaff()).toBeNull();
+  });
+});

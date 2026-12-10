@@ -353,7 +353,7 @@
     <h2>Equipo de misionmascota.org</h2>
     {#if staff}
       <p class="help">Vinculado a la cuenta de <strong>{staff.user}</strong> como «{staff.name}» desde el {new Date(staff.at).toLocaleDateString('es-AR')}. Funciona mientras tu cuenta sea del equipo.</p>
-      <p class="help">Las herramientas del equipo, como revisar los avistajes que llegan desde la app, se suman acá en una próxima versión.</p>
+      <a class="btn primary" href="#/revision">Revisar avistajes de la app</a>
       {#if staffUnlinkAsk}
         <p class="help">¿Desvincular este teléfono? Para volver a vincularlo vas a necesitar un código nuevo.</p>
         <div class="row">

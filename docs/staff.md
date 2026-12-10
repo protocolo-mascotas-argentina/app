@@ -80,7 +80,7 @@ Someone else's link cannot hijack it: the code comes only from the logged-in ses
   - `GET /cuenta/vincular-app`: web, logged in, role required: shows a code.
   - `POST /api/v1/app-staff/link`, `POST /api/v1/app-staff/unlink`.
   - `POST /api/v1/app-staff/sightings/queue` (signed, so `POST`): pending sightings, paged.
-  - `POST /api/v1/app-staff/sightings/{id}/approve`, `.../reject {reason, note}`: 409 if already settled.
+  - `POST /api/v1/app-staff/sightings/review {id, verdict, reason}`: 409 if already settled.
 - Account page: linked devices with name, last used and "Desvincular".
 - Signed-request middleware: staff key lookup, current role check, `t` window, replay cache of signatures for the
   window.
@@ -117,7 +117,19 @@ Someone else's link cannot hijack it: the code comes only from the logged-in ses
   - App: `lib/staff.ts` (kv `staff`, never in backups), Ajustes → "Equipo de misionmascota.org", shown while the
     site takes links or once linked. Checks the link at start when online; forgets it on 401/403 and says why.
     Unlinking offline forgets the key here and asks to remove it on the site too.
-- **C, Revisión.** Queue and action endpoints, app Revisión screen, switch `staff: true`.
+- **C, Revisión: built** (site branch `feat/app-staff-review`, app branch `feat/staff-review`). Works once
+  `staffLink` is on. Details:
+  - `POST /app-staff/sightings/queue {page}` signed `staff-queue` over the page: pending app sightings, **oldest
+    first** (the next to be approved by themselves), 20 a page, `{items, page, more, total}`. Each item is the case in
+    the app's own codes (`sp`, `sex`, `size`, `coat`, `pat`, `colors`, `breed`, `collar`, `desc`, `date`, place),
+    photo URLs, `received_at`, `auto_at` and the admin page URL (`App\Services\MobileApp\AppStaffQueue`).
+  - `POST /app-staff/sightings/review {id, verdict, reason}` signed `staff-act` over id, verdict and reason ("" when
+    approving): settles it through `AppSightingReview`, as the admin panel does. 409 with `{status, by, at}` when
+    someone (or the window) got there first. One endpoint instead of approve/reject paths.
+  - Staff throttle: link 10/min, everything else 60/min per IP.
+  - App: page `#/revision` (`pages/Review.svelte`), from Ajustes → Equipo → "Revisar avistajes de la app". Photos,
+    traits, colors, place, description, when it arrived and when it will be approved by itself; Aprobar / Rechazar
+    with a reason (`moderation.ts` REASONS, the same codes). Online only; a 409 drops the card and says who.
 - **Phase 6 (trust.md)** reuses the link flow and the account page for "Soy de la red", adding the phone key and the
   interview.
 

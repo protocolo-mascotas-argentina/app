@@ -13,6 +13,7 @@ import { kvGet, kvSet } from './db';
 import { toB64url } from './bytes';
 import { MM_API } from './mm';
 import { signedMessage, type SignedAction } from './publish';
+import type { Reason } from './moderation';
 
 export interface StaffLink {
   pk: string; // the staff key, base64url raw
@@ -111,4 +112,73 @@ export async function unlinkStaff(): Promise<{ remote: boolean }> {
   }
   await forget();
   return { remote };
+}
+
+// ── review (phase C) ─────────────────────────────────────────
+
+/** An app sighting waiting in the site's review window, as AppStaffQueue sends it: the case in the app's own codes. */
+export interface PendingSighting {
+  id: number;
+  received_at: string;
+  auto_at: string | null; // when it is approved by itself, if nobody acts
+  case: {
+    sp: 'D' | 'C';
+    sex?: 'M' | 'F' | 'U';
+    size?: number;
+    coat?: number;
+    pat?: string;
+    colors?: string[];
+    breed?: string;
+    collar?: string;
+    desc?: string;
+    date?: string;
+    state?: string;
+    city?: string;
+    zone?: string;
+    lat?: number;
+    lng?: number;
+  };
+  photos: string[];
+  admin_url: string | null;
+}
+
+export interface Queue {
+  items: PendingSighting[];
+  page: number;
+  more: boolean;
+  total: number;
+}
+
+/** Someone settled it first: what and who, from the site's 409. */
+export class AlreadyReviewed extends StaffError {
+  constructor(message: string, public status: string | null, public by: string | null) {
+    super(message);
+  }
+}
+
+async function staffCall(path: string, action: SignedAction, fields: string[], extra: Record<string, unknown>) {
+  const link = await loadStaff();
+  if (!link) throw new StaffError('Este teléfono no está vinculado a una cuenta del equipo.', true);
+  const res = await post(path, { ...(await signWith(link.priv, action, link.pk, fields)), ...extra });
+  if (res.status === 401 || res.status === 403) {
+    await forget();
+    throw new StaffError(message(res.body, res.status), true);
+  }
+  return res;
+}
+
+/** One page of pending app sightings, oldest first. Online only. */
+export async function fetchQueue(page = 1): Promise<Queue> {
+  const { status, body } = await staffCall('sightings/queue', 'staff-queue', [String(page)], { page });
+  if (status !== 200) throw new StaffError(message(body, status));
+  return body as unknown as Queue;
+}
+
+/** Approves or rejects a pending sighting on the site. Throws AlreadyReviewed when someone else did first. */
+export async function reviewSighting(id: number, verdict: 'approve' | 'reject', reason?: Reason): Promise<void> {
+  if (verdict === 'reject' && !reason) throw new StaffError('Elegí por qué lo rechazás.');
+  const r = verdict === 'reject' ? reason! : '';
+  const { status, body } = await staffCall('sightings/review', 'staff-act', [String(id), verdict, r], { id, verdict, ...(r ? { reason: r } : {}) });
+  if (status === 409) throw new AlreadyReviewed(message(body, status), (body.status as string) ?? null, (body.by as string) ?? null);
+  if (status !== 200) throw new StaffError(message(body, status));
 }

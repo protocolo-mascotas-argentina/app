@@ -10,6 +10,7 @@
   import Contacts from './pages/Contacts.svelte';
   import Tracked from './pages/Tracked.svelte';
   import ShareLink from './pages/ShareLink.svelte';
+  import Review from './pages/Review.svelte';
   import Intro from './components/Intro.svelte';
   import { app, dismissToast, setImportPreset, updateSettings } from './lib/app.svelte';
   import type { ImportPreset } from './lib/settings';
@@ -81,6 +82,8 @@
       {#key route.query.get('u')}<ShareLink />{/key}
     {:else if route.name === 'ajustes'}
       <Settings />
+    {:else if route.name === 'revision'}
+      <Review />
     {:else}
       <Home />
     {/if}
