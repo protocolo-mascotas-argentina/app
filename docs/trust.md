@@ -314,6 +314,7 @@ Closing a case as reunido stays one-sided, as it is today. The co-signed record 
 ## Phase 6: vetted members
 
 - Member tier in the attestation, "Soy de la red" linking, admin approval, org label, badge opt-out.
+- Linking builds on the staff link (docs/staff.md): same typed-code flow and account device list, adding the phone key.
 - Member receipts as anchors (10 per week cap), member flags, revocation through `a`/`revoked` tombstones, key
   succession through the site.
 
