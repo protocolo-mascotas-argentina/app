@@ -14,6 +14,7 @@ import { droppedKeys, loadDropped } from './provenance';
 import { isRemoved, tombBloom, tombIndex, type Tomb } from './moderation';
 import { bundlesFor, type Bundle, type ReceiptWire } from './receipts';
 import { reunionBloom, reunionDelta, type ReunionWire } from './reunions';
+import { attsFor, type Att } from './attest';
 import type { Via } from './types';
 
 /** First QR (A → B) and reply QR (B → A). */
@@ -46,6 +47,7 @@ export interface Data {
   mr?: ReceiptWire; // my meeting receipt for the peer, once its key proved itself (receipts.ts)
   tb?: Bundle[]; // authors' receipt bundles beside their cases; direct link and files only (receipts.ts)
   ru?: ReunionWire[]; // co-signed reunion records (reunions.ts); after the cases they name
+  ta?: Att[]; // site attestations of the authors in this message, QR included (attest.ts)
 }
 /** Direct connection, second round: photo digests this phone lacks. */
 export interface Want {
@@ -176,7 +178,7 @@ export function knocksFor(peer: { kb?: BloomData; i: Interest | null }, limit?: 
 }
 
 /** What else a data message may carry (provenance, moderation, receipts). */
-export type Extra = { ps?: Uint8Array; tombs?: Tomb[]; mr?: ReceiptWire; tb?: Bundle[]; ru?: ReunionWire[] };
+export type Extra = { ps?: Uint8Array; tombs?: Tomb[]; mr?: ReceiptWire; tb?: Bundle[]; ru?: ReunionWire[]; ta?: Att[] };
 
 export function dataMsg(cases: PetCase[], send: Send, votes: Vote[] = [], knocks: Knock[] = [], extra: Extra = {}): Data {
   const m: Data = { t: 'd', v: 1, c: cases.map((c) => toWire(c, { photo: send.photos, hd: send.hd })) };
@@ -187,6 +189,7 @@ export function dataMsg(cases: PetCase[], send: Send, votes: Vote[] = [], knocks
   if (extra.mr) m.mr = extra.mr;
   if (extra.tb?.length) m.tb = extra.tb;
   if (extra.ru?.length) m.ru = extra.ru;
+  if (extra.ta?.length) m.ta = extra.ta;
   return m;
 }
 
@@ -201,7 +204,10 @@ export async function packBatches(cases: PetCase[], send: Send, maxBytes = 256 *
   for (let i = 0; i < tombs.length; i += 500) out.push(await pack(dataMsg([], send, [], [], { ps, mr, tombs: tombs.slice(i, i + 500) })));
   let batch: PetCase[] = [];
   let size = 0;
-  const flush = async () => out.push(await pack(dataMsg(batch, send, [], [], { ps, mr, tb: await bundlesFor(batch.map((c) => c.au)) })));
+  const flush = async () => {
+    const authors = batch.map((c) => c.au);
+    out.push(await pack(dataMsg(batch, send, [], [], { ps, mr, tb: await bundlesFor(authors), ta: await attsFor(authors) })));
+  };
   for (const c of cases) {
     const s = 300 + (send.photos ? (c.photo?.length ?? 0) : 0) + (send.hd ? (c.hd?.length ?? 0) : 0);
     if (batch.length && size + s > maxBytes) {

@@ -180,15 +180,22 @@ export async function bundlesFor(authors: Iterable<string>, now = Date.now()): P
 // ── counting ─────────────────────────────────────────────────
 
 /**
- * Who vouches for a key, as far as this phone can tell: the signers of its receipts that I met in person or trust.
- * Everyone else's receipts are left out, so a ring of keys vouching for each other adds nothing.
+ * Who vouches for a key, as far as this phone can tell: the signers of its receipts that I met in person or trust,
+ * and apart, those misionmascota.org vouches for (a valid site attestation on this phone: attest.ts). Everyone else's
+ * receipts are left out, so a ring of keys vouching for each other adds nothing.
  */
-export async function knownBy(subject: string, contacts: Contacts, me: string, now = Date.now()): Promise<string[]> {
+export async function knownBy(subject: string, contacts: Contacts, me: string, now = Date.now(), attested: (pk: string) => Promise<boolean> = async () => false): Promise<{ known: string[]; attested: string[] }> {
+  const out = { known: [] as string[], attested: [] as string[] };
   const kept = (await loadBundles())[subject];
-  if (!kept) return [];
+  if (!kept) return out;
   const x = await readBundle([subject, kept.r], now);
-  if (!x) return [];
-  return x.list.map((r) => r.signer).filter((s) => s !== me && (contacts[s]?.met || contacts[s]?.trust));
+  if (!x) return out;
+  for (const s of x.list.map((r) => r.signer)) {
+    if (s === me) continue;
+    if (contacts[s]?.met || contacts[s]?.trust) out.known.push(s);
+    else if (await attested(s)) out.attested.push(s);
+  }
+  return out;
 }
 
 /** A backup's receipts about me into mine: per signer, the newer week stays; each is checked again. */

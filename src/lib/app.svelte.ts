@@ -28,6 +28,7 @@ import { blockAuthor } from './provenance';
 import { enforceTombs, pullTombs } from './moderation';
 import { gcBundles } from './receipts';
 import { gcReunions, loadDeclined, loadReunions, type Reunion } from './reunions';
+import { fetchMyAtt, gcAtts } from './attest';
 
 /** App-wide state. Cases live in IndexedDB; this is the in-memory view the screens read. */
 export const app = $state({
@@ -135,7 +136,7 @@ async function dropStaleBuild(): Promise<boolean> {
 
 /** Start-up never hangs silently: a blocked database, a slow start or an error each show a screen saying what to do. */
 export async function start() {
-  addEventListener('online', () => ((app.online = true), void pullTombs(), void autoImport(), void flushCloses(app.cases), void flushHeartbeats(app.cases), void relay(), void sightings()));
+  addEventListener('online', () => ((app.online = true), void pullTombs(), void fetchMyAtt(), void autoImport(), void flushCloses(app.cases), void flushHeartbeats(app.cases), void relay(), void sightings()));
   // Back in the foreground: the weekly question, for phones whose service worker is not woken in the background,
   // and knocks waiting on misionmascota.org.
   document.addEventListener('visibilitychange', () => document.visibilityState === 'visible' && app.ready && (void askDue(app.cases), void relay(), void digest()));
@@ -158,6 +159,7 @@ export async function start() {
     const held = await allCases();
     await gcBundles(new Set(held.map((c) => c.au))).catch((e) => console.warn('bundle cleanup failed', e));
     await gcReunions(new Set(held.map((c) => c.id))).catch((e) => console.warn('reunion cleanup failed', e));
+    await gcAtts(new Set(held.map((c) => c.au))).catch((e) => console.warn('attestation cleanup failed', e));
     await reload();
     app.checked = pruneChecked(checked, app.cases.map((c) => c.id));
     if (Object.keys(app.checked).length !== Object.keys(checked).length) await saveChecked(app.checked);
@@ -182,7 +184,7 @@ export async function start() {
   setTimeout(() => void askDue(app.cases).then(() => registerPeriodic()), 6000); // the weekly question
   setTimeout(() => void digest(), 8000); // a volunteer's daily summary
   setInterval(() => document.visibilityState === 'visible' && void relay(), 5 * 60_000); // knocks on misionmascota.org while the app stays open
-  if (app.online) setTimeout(() => void pullTombs(), 7000); // removals by misionmascota.org's moderators, at most every 6 h
+  if (app.online) setTimeout(() => (void pullTombs(), void fetchMyAtt()), 7000); // removals, at most every 6 h; my site attestation, weekly
   setInterval(() => document.visibilityState === 'visible' && void pullTombs(), 30 * 60_000);
   // Without a built-in QR reader (iPhone), fetch the bundled one while idle so scanning works offline later.
   if (!('BarcodeDetector' in globalThis)) setTimeout(() => import('./qrscan').then((m) => m.getDetector()), 4000);

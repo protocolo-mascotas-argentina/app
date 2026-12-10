@@ -281,7 +281,7 @@ Closing a case as reunido stays one-sided, as it is today. The co-signed record 
 - Co-signed reunions (`ru`) and vote accuracy.
 - Person page: verified and reunited counts, reunions confirmed, comparisons right.
 - Split in two releases. **5a, co-signed reunions: done** (`lib/reunions.ts`, `components/ReunionAsk.svelte`,
-  `test/reunions.test.ts`). 5b, site attestations: next. Decisions:
+  `test/reunions.test.ts`). 5b, site attestations: done (below). 5a decisions:
   - The owner of a lost case taps "Nos reencontramos con este caso" on a candidate (found or seen, by another key, not a
     site post). That signs `['u', 1, a, b, auA, auB, t]` (a < b, like votes) and closes the case as reunited, as before.
     Wire `[record, sigA, sigB]`, a missing signature is null.
@@ -296,6 +296,20 @@ Closing a case as reunido stays one-sided, as it is today. The co-signed record 
     page ("N reencuentros confirmados por la otra parte"; "Acertó en N comparaciones": its "Puede ser" votes cast before
     the record was started, on pairs both sides confirmed). Two keys of one person can still confirm each other: these
     are facts about keys, and the reader weighs them with the receipts and contacts beside them.
+- **5b, site attestations: done** (`lib/attest.ts`, `test/attest.test.ts` with a PHP-signed fixture; site
+  `AppTrust`, `AppTrustController`, `POST /api/v1/app-trust/attestation`). Changes to the plan above:
+  - Signed as text like tombstones, by the **same operational key and certificate**, prefix `mm-attest/1`:
+    `PREFIX, key, verified, reunited, member, issued ms, until ms, operational key`. `member` is "" until phase 6 (the
+    app refuses anything else for now). Wire `{pk, verified, reunited, member, t, until, op, sig, cert}`.
+  - Valid 90 days (never past the certificate). The site answers 404 when the key has no verified post or was removed
+    (`a` tombstone); the app then forgets its own. A removed key's attestation is ignored on phones too.
+  - Fetched with a request signed by the key (`attest`, no fields): at start and on reconnecting when mine is missing or
+    a week old (at most one try a day), and right after a publication is verified or closed.
+  - Travels in `Data.ta` beside the author's cases (2 per QR exchange; per batch on a direct link) and in files
+    (`ta`), not inside the receipt bundle. Carriers keep the newest per author they hold cases of (kv `atts`).
+  - Counting receipts: signers with a valid attestation on this phone are shown apart from people I know: "Y la
+    conocen en persona N personas con casos verificados en misionmascota.org". Person page: "misionmascota.org: N
+    casos verificados por mail · M reencuentros (constancia firmada por el sitio, del …)".
 
 ## Phase 6: vetted members
 

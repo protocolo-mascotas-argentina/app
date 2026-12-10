@@ -108,7 +108,7 @@ export function caseDocument(c: PetCase): Record<string, unknown> {
 }
 
 /** The exact text the site checks the signature against (AppCaseSignature::message). */
-export function signedMessage(action: 'submit' | 'close' | 'heartbeat' | 'relay-pull' | 'sighting' | 'report', au: string, t: number, fields: string[]): string {
+export function signedMessage(action: 'submit' | 'close' | 'heartbeat' | 'relay-pull' | 'sighting' | 'report' | 'attest', au: string, t: number, fields: string[]): string {
   return [PREFIX, action, au, String(t), ...fields].join('\n');
 }
 
@@ -196,6 +196,8 @@ async function call(caseId: string, path: string, init?: RequestInit): Promise<P
     const next: Publication = { ...pub, ...strip(await answer(res)) };
     await savePublication(caseId, next);
     if (next.url && next.pet_id) await linkCase(caseId, next.url);
+    // A verified or closed publication changes what the site vouches for about my key (attest.ts).
+    if (path === '/verify' || path === '/close') void import('./attest').then((m) => m.fetchMyAtt(true)).catch(() => {});
     return next;
   } catch (e) {
     if ((e as { gone?: boolean }).gone) await savePublication(caseId, null);

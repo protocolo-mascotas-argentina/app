@@ -76,11 +76,12 @@ describe('bundles and who counts', () => {
     expect((await R.loadBundles())[D.pk].r).toHaveLength(2);
   });
   it('counts only signers I met or trust: a ring of strangers adds nothing', async () => {
-    expect(await R.knownBy(D.pk, {}, A.pk, NOW)).toEqual([]);
+    expect(await R.knownBy(D.pk, {}, A.pk, NOW)).toEqual({ known: [], attested: [] });
     const contacts = { [B.pk]: { name: '', trust: 0 as const, note: '', t: 1, met: 5 }, [C.pk]: { name: 'Ana', trust: 0 as const, note: '', t: 1 } };
-    expect(await R.knownBy(D.pk, contacts, A.pk, NOW)).toEqual([B.pk]); // C only named: does not count
+    expect((await R.knownBy(D.pk, contacts, A.pk, NOW)).known).toEqual([B.pk]); // C only named: does not count
+    expect(await R.knownBy(D.pk, contacts, A.pk, NOW, async (s) => s === C.pk)).toEqual({ known: [B.pk], attested: [C.pk] }); // C has a site attestation
     contacts[C.pk] = { ...contacts[C.pk], trust: 1 as never };
-    expect((await R.knownBy(D.pk, contacts, A.pk, NOW)).sort()).toEqual([B.pk, C.pk].sort());
+    expect((await R.knownBy(D.pk, contacts, A.pk, NOW)).known.sort()).toEqual([B.pk, C.pk].sort());
   });
   it('merges a backup\'s receipts about me, refusing ones about others', async () => {
     const mine = await as(B, A.pk);

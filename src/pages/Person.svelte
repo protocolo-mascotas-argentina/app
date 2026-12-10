@@ -9,6 +9,7 @@
   import { loadTombs, tombsAbout } from '../lib/moderation';
   import { knownBy, loadMine } from '../lib/receipts';
   import { reunionsOf, rightVotes } from '../lib/reunions';
+  import { attOf, type Att } from '../lib/attest';
   import { allVotes } from '../lib/votes';
   import PersonChip from '../components/PersonChip.svelte';
 
@@ -33,6 +34,8 @@
   let carried = $state<Carried | null>(null);
   let removed = $state(0);
   let vouchers = $state<string[]>([]); // signers of its receipts that I met or trust
+  let siteVouched = $state<string[]>([]); // other signers, with a site attestation
+  let att = $state<Att | null>(null); // what misionmascota.org vouches for about this key
   let myReceipts = $state(0);
   let right = $state(0); // its "Puede ser" votes on pairs later confirmed by both sides
   const reunited = $derived(reunionsOf(pk, app.reunions).length);
@@ -49,7 +52,12 @@
     removed = tombsAbout(pk, await loadTombs()).length;
     right = rightVotes(pk, await allVotes(), $state.snapshot(app.reunions) as typeof app.reunions);
     if (pk === app.pk) myReceipts = Object.keys(await loadMine()).length;
-    else vouchers = await knownBy(pk, $state.snapshot(app.contacts), app.pk);
+    else {
+      const k = await knownBy(pk, $state.snapshot(app.contacts), app.pk, Date.now(), async (s) => !!(await attOf(s, app.pk)));
+      vouchers = k.known;
+      siteVouched = k.attested;
+    }
+    att = await attOf(pk, app.pk);
   });
 
   const day = (t: number) => new Date(t).toLocaleDateString('es-AR', { dateStyle: 'medium' });
@@ -163,10 +171,22 @@
             <span class="vouch">{#each vouchers as v (v)}<PersonChip pk={v} link />{/each}</span>
           </li>
         {/if}
+        {#if siteVouched.length}
+          <li>
+            {vouchers.length ? 'Y la conoce' : 'La conoce'}{siteVouched.length === 1 ? '' : 'n'} en persona {siteVouched.length} persona{siteVouched.length === 1 ? '' : 's'} con casos verificados en misionmascota.org:
+            <span class="vouch">{#each siteVouched as v (v)}<PersonChip pk={v} link />{/each}</span>
+          </li>
+        {/if}
+        {#if att}
+          <li>
+            misionmascota.org: {casos(att.verified)} verificado{att.verified === 1 ? '' : 's'} por mail{att.reunited ? ` · ${att.reunited} reencuentro${att.reunited === 1 ? '' : 's'}` : ''}
+            <small>(constancia firmada por el sitio, del {day(att.t)})</small>.
+          </li>
+        {/if}
         {#if reunited}<li>{reunited} reencuentro{reunited === 1 ? '' : 's'} confirmado{reunited === 1 ? '' : 's'} por la otra parte.</li>{/if}
         {#if right}<li>Acertó en {right} comparaci{right === 1 ? 'ón' : 'ones'}: votó «Puede ser» antes de que las dos partes confirmaran el reencuentro.</li>{/if}
         {#if removed}<li class="bad">misionmascota.org quitó contenido suyo por moderación ({removed}).</li>{/if}
-        {#if !theirs.length && !carried && !removed && !vouchers.length && !reunited && !right}<li>Nada todavía.</li>{/if}
+        {#if !theirs.length && !carried && !removed && !vouchers.length && !siteVouched.length && !att && !reunited && !right}<li>Nada todavía.</li>{/if}
       </ul>
       {#if broughtHere}
         <button class="btn small" class:danger={confirmUndo} disabled={busy} onclick={undoBrought}>

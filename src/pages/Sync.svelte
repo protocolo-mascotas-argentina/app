@@ -19,6 +19,7 @@
   import { applyTombs, tombDelta } from '../lib/moderation';
   import { acceptReceipt, applyBundles, makeReceipt } from '../lib/receipts';
   import { applyReunions, QR_REUNIONS } from '../lib/reunions';
+  import { applyAtts, attsFor } from '../lib/attest';
   import SyncSummary from '../components/SyncSummary.svelte';
   import type { Data } from '../lib/sync';
 
@@ -66,6 +67,7 @@
   const QR_VOTES = 40; // ~170 B each; the rest wait for a direct connection or the next sync
   const QR_KNOCKS = 8; // up to ~1.3 KB each
   const QR_TOMBS = 10; // ~450 B each; the rest wait for a direct connection, a file or the site
+  const QR_ATT = 420; // bytes per site attestation in a QR exchange (at most 2)
 
   /** What goes in the QR data code: votes first (small), then as many cases as still fit. */
   async function qrData() {
@@ -75,10 +77,11 @@
     const kbytes = knocks.reduce((n, x) => n + 180 + x.box.length, 0);
     const tombs = await tombDelta(peerHello!.xb, QR_TOMBS);
     const ru = await reunionsForPeer(peerHello!, QR_REUNIONS);
-    const cases = await delta(peerHello!, { ...send, maxBytes: QR_BUDGET - 170 * votes.length - kbytes - 450 * tombs.length - 330 * ru.length });
+    const cases = await delta(peerHello!, { ...send, maxBytes: QR_BUDGET - 170 * votes.length - kbytes - 450 * tombs.length - 330 * ru.length - 2 * QR_ATT });
+    const ta = (await attsFor(cases.map((c) => c.au))).slice(0, 2); // ~420 B each
     result.sent = cases.length;
     result.via = 'QR';
-    await show(dataMsg(cases, send, votes, knocks, { ps: myProof, tombs, mr: await receiptOnce(), ru }));
+    await show(dataMsg(cases, send, votes, knocks, { ps: myProof, tombs, mr: await receiptOnce(), ru, ta }));
   }
   const interest = () => interestOf(app.settings);
 
@@ -285,6 +288,7 @@
     result.followed += await applyFollow(msg.f, wires);
     await applyBundles(msg.tb, app.pk); // after the cases: kept only for authors this phone now holds
     await applyReunions(msg.ru); // after the cases too: kept only for cases this phone holds
+    await applyAtts(msg.ta, app.pk); // same: kept only for authors this phone holds
   }
 
   async function receiveOnly(msg: Data) {

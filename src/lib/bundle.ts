@@ -12,6 +12,7 @@ import { checkFile, newSessionId, signFile, type Session } from './provenance';
 import { applyTombs, loadTombs, type Tomb } from './moderation';
 import { applyBundles, bundlesFor, type Bundle as Receipts } from './receipts';
 import { applyReunions, reunionsFor, type ReunionWire } from './reunions';
+import { applyAtts, attsFor, type Att } from './attest';
 
 /**
  * A case (or several) as one file, for when the phones cannot connect: sent by WhatsApp, Nearby Share, AirDrop, email.
@@ -31,6 +32,7 @@ export interface Bundle {
   xt?: Tomb[]; // moderation tombstones (moderation.ts); each checks itself, so they stay out of the packer's signature
   tb?: Receipts[]; // receipt bundles of the authors inside (receipts.ts); same: each receipt checks itself
   ru?: ReunionWire[]; // co-signed reunion records about the cases inside (reunions.ts); each checks itself
+  ta?: Att[]; // site attestations of the authors inside (attest.ts); each checks itself
   pk?: string; // who packed it (provenance.ts); older phones ignore it
   ps?: Uint8Array; // packer's signature over fileBody (provenance.ts fileTuple)
 }
@@ -62,6 +64,8 @@ export async function bundleBytes(cases: PetCase[], hd = true, votes: Vote[] = [
   if (tb.length) data.tb = tb;
   const ru = await reunionsFor(cases.map((c) => c.id));
   if (ru.length) data.ru = ru;
+  const ta = await attsFor(cases.map((c) => c.au));
+  if (ta.length) data.ta = ta;
   Object.assign(data, await signFile(fileBody(data)));
   return pack(data);
 }
@@ -163,6 +167,7 @@ export async function importBundle(file: Blob, myPk: string, opts: { hd?: boolea
   const followed = await applyFollow(data.f, data.c);
   await applyBundles(data.tb, myPk); // after the cases: kept only for authors this phone now holds
   await applyReunions(data.ru);
+  await applyAtts(data.ta, myPk);
   return { added: r.added, updated: r.updated, rejected: r.rejected, skipped: r.skipped, pics, votes, knocks: k.fresh.length, followed, ids: r.ids, session };
 }
 

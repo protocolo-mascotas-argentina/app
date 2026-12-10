@@ -57,6 +57,18 @@ const enc = (s: string) => new TextEncoder().encode(s);
 const int = (n: unknown): n is number => typeof n === 'number' && Number.isSafeInteger(n) && n > 0;
 const certOk = new Map<string, Promise<boolean>>();
 
+/**
+ * The root's certificate for an operational key, covering the time `t` something was signed at. Cached per root,
+ * key and certificate. Tombstones and site attestations (attest.ts) both ride on it.
+ */
+export async function checkCert(op: string, c: Record<string, unknown> | undefined, t: number, root = MODERATION_ROOT): Promise<boolean> {
+  if (!root || !c || !int(c.from) || !int(c.until) || typeof c.sig !== 'string' || !SIG.test(c.sig) || t < c.from || t > c.until) return false;
+  const ck = `${root}|${op}|${c.from}|${c.until}|${c.sig}`;
+  let ok = certOk.get(ck);
+  if (!ok) certOk.set(ck, (ok = verify(root, fromB64url(c.sig), enc(certMessage(op, c.from, c.until)))));
+  return ok;
+}
+
 /** A tombstone from a peer or the site, or null if anything is off: shape, time, certificate or signature. */
 export async function checkTomb(w: unknown, now = Date.now(), root = MODERATION_ROOT): Promise<Tomb | null> {
   if (!root || !w || typeof w !== 'object') return null;
@@ -69,14 +81,10 @@ export async function checkTomb(w: unknown, now = Date.now(), root = MODERATION_
   if (typeof reason !== 'string' || !(reason in REASONS)) return null;
   if (!int(t) || !int(until) || until <= now || t > now + 86_400_000) return null;
   if (typeof op !== 'string' || !PK.test(op) || typeof sig !== 'string' || !SIG.test(sig)) return null;
-  if (!c || !int(c.from) || !int(c.until) || typeof c.sig !== 'string' || !SIG.test(c.sig) || t < c.from || t > c.until) return null;
-  const ck = `${root}|${op}|${c.from}|${c.until}|${c.sig}`;
-  let ok = certOk.get(ck);
-  if (!ok) certOk.set(ck, (ok = verify(root, fromB64url(c.sig), enc(certMessage(op, c.from, c.until)))));
-  if (!(await ok)) return null;
+  if (!(await checkCert(op, c, t, root))) return null;
   const tomb = { kind: kind as TombKind, target, au: (au as string | null) ?? null, reason: reason as Reason, t, until, op };
   if (!(await verify(op, fromB64url(sig), enc(tombMessage(tomb))))) return null;
-  return { ...tomb, sig, cert: { from: c.from, until: c.until, sig: c.sig } };
+  return { ...tomb, sig, cert: { from: c!.from as number, until: c!.until as number, sig: c!.sig as string } };
 }
 
 // ── storage and index ────────────────────────────────────────
