@@ -28,6 +28,7 @@ import { blockAuthor } from './provenance';
 import { enforceTombs, pullTombs } from './moderation';
 import { gcBundles } from './receipts';
 import { gcReunions, loadDeclined, loadReunions, type Reunion } from './reunions';
+import { syncSpread } from './spread';
 import { gcCarries, loadCarries, type Carry } from './carries';
 import { fetchMyAtt, gcAtts } from './attest';
 
@@ -139,7 +140,7 @@ async function dropStaleBuild(): Promise<boolean> {
 
 /** Start-up never hangs silently: a blocked database, a slow start or an error each show a screen saying what to do. */
 export async function start() {
-  addEventListener('online', () => ((app.online = true), void pullTombs(), void fetchMyAtt(), void autoImport(), void flushCloses(app.cases), void flushHeartbeats(app.cases), void relay(), void sightings()));
+  addEventListener('online', () => ((app.online = true), void pullTombs(), void fetchMyAtt(), void autoImport(), void flushCloses(app.cases), void flushHeartbeats(app.cases), void relay(), void sightings(), void spread()));
   // Back in the foreground: the weekly question, for phones whose service worker is not woken in the background,
   // and knocks waiting on misionmascota.org.
   document.addEventListener('visibilitychange', () => document.visibilityState === 'visible' && app.ready && (void askDue(app.cases), void relay(), void digest()));
@@ -184,7 +185,7 @@ export async function start() {
   void navigator.storage?.persist?.();
   void runMatching().then(reload);
   setTimeout(() => void autoImport(), 3000); // after first paint, so start-up stays quick
-  if (app.online) setTimeout(() => void flushCloses(app.cases).then(() => flushHeartbeats(app.cases)).then(() => relay()).then(() => sightings()), 5000); // closes and heartbeats made offline reach misionmascota.org
+  if (app.online) setTimeout(() => void flushCloses(app.cases).then(() => flushHeartbeats(app.cases)).then(() => relay()).then(() => sightings()).then(() => spread()), 5000); // closes and heartbeats made offline reach misionmascota.org
   setTimeout(() => void askDue(app.cases).then(() => registerPeriodic()), 6000); // the weekly question
   setTimeout(() => void digest(), 8000); // a volunteer's daily summary
   setInterval(() => document.visibilityState === 'visible' && void relay(), 5 * 60_000); // knocks on misionmascota.org while the app stays open
@@ -272,6 +273,12 @@ export async function setTrack(id: string, patch: { s?: TrackStatus | null; n?: 
 export async function sightings(cases: PetCase[] = app.cases) {
   if (!app.ready || !app.settings.sightings) return 0;
   return flushSightings(cases, app.settings.sightings);
+}
+
+/** Carry receipts to misionmascota.org (lib/spread.ts): always those about my cases, all of them with the setting on. */
+export async function spread(force = false) {
+  if (!app.ready) return 0;
+  return syncSpread(app.settings.spread, app.pk, force);
 }
 
 /** Knocks through misionmascota.org, when this phone opted in (Ajustes) and the site carries them. Toasts what arrived. */

@@ -191,6 +191,9 @@
       Cuando cargás un animal que viste, se manda al sitio con sus fotos y el lugar, para que el equipo lo compare con las mascotas perdidas publicadas ahí. No lleva tu nombre ni tus contactos. Se manda una vez, si tiene foto y es de las últimas 4 semanas. Apagado, queda solo en los teléfonos.
     </Toggle>
     {#if app.settings.sightings && sightStatus === 'off'}<p class="help">misionmascota.org no está recibiendo avistajes ahora: se mandan cuando vuelva a recibirlos.</p>{/if}
+    <Toggle title="Constancias de la red" checked={app.settings.spread} onchange={(on) => updateSettings({ spread: on })}>
+      Cuando un caso publicado en misionmascota.org pasa en persona de un teléfono a otro, los dos firman una constancia. Mandarlas al sitio sube esos casos en el muro. El sitio ve qué teléfono le pasó qué caso a cuál y en qué semana (por sus claves, sin nombres ni contactos), y quién se cruzó con quién. Apagado, mandás solo las de tus propios casos.
+    </Toggle>
     <Toggle title="Importación automática" checked={app.settings.autoImport !== 'off'} onchange={(on) => setPreset(on ? 'small' : 'off')}>
       Trae casos públicos de misionmascota.org en segundo plano cuando hay conexión.
     </Toggle>

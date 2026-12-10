@@ -70,15 +70,25 @@ The site dedupes by (petId, receiverPk); either path, first one wins.
     about my cases kept first. kv key `carryReceipts` (not `carriers`, which is provenance hygiene).
   - Tallies: family on the case page ("llegó en persona a N teléfonos"), carrier on its own person page.
 - **B, site:** endpoint, network velita kind, bump rule, settings, behind `networkEnabled = false`. App upload paths
-  (author + carrier toggle).
+  (author + carrier toggle). Done:
+  - Site: `POST /api/v1/app-spread/carries` takes `{carries: [{t, g, r}], meetings: [{t, s}]}` (≤200 each), no request
+    signature: every record carries its own. Answers `{done: [receiver sig], rejected, lit}`.
+    App\Services\MobileApp\CarryReceipts.
+  - Network velitas are not `post_velitas` rows (those mean "the family", and dark-case mail, Instagram readiness and
+    admin stats read them): a counted `app_carry_receipts` row is the network velita (`lit_at`/`burns_out_at`);
+    `post_network_bumps` holds the last network bump per post. Rules in `Velitas::lightForNetwork`.
+  - Sybil filter resolved: any upload may carry meeting receipts about anyone (self-signed); the site keeps them
+    (`app_meeting_receipts`, newest week per signer and subject). A receipt whose receiver does not qualify yet waits
+    and lights when a later meeting receipt qualifies it, if it is at most `LIGHT_WEEKS` (2) old.
+  - A phone case must be the post it names (its `AppCaseSubmission`), an imported one `mm:{pet}` its own pet.
+  - Two switches: `MobileAppSettings::acceptCarries` (collect; config `carries`) and `VelitaSettings::networkEnabled`
+    (light), both off at deploy, in the admin pages for the app and for velitas.
+  - App: `src/lib/spread.ts`, hourly while online. Setting "Constancias de la red" (`spread`, on): off sends only
+    receipts about my own cases (author path). Sends the meeting receipts about me and the kept bundles of receivers.
 - **C, UI and switch-on:** wall tile and post page display, family dashboard, reunion credit; staff turn it on.
 
 ## Open
 
-- Phase B sybil filter: the site needs the receiver's meeting receipts. The receiver's bundle travels only with its
-  own cases, so a carrier uploading someone else's receipt cannot always prove the filter. Options: count it only once
-  the receiver itself (or anyone holding its bundle) sends the bundle, or let the receiver upload its own receipts
-  with its bundle.
 
 - Gossip caps for receipts travelling back to the author (per case, per sync).
 - Depth ("llegó a 4 saltos") from edges: shown or kept for abuse review only.

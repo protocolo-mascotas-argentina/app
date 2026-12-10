@@ -50,6 +50,7 @@ export interface SiteConfig {
   relay?: boolean; // the site carries knocks between phones (lib/relay.ts); missing on older sites
   sightings?: boolean; // the site takes seen cases as sightings (lib/sightings.ts); missing on older sites
   reports?: boolean; // the site takes reports about received cases (lib/moderation.ts); missing on older sites
+  carries?: boolean; // the site takes carry receipts (lib/spread.ts); missing on older sites
   terms_url: string;
   privacy_url: string;
 }

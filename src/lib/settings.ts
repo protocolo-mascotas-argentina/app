@@ -19,6 +19,7 @@ export interface Settings {
   minScore: number; // comparisons below this rank (%) are not shown nor counted
   relay: boolean; // also pass knocks through misionmascota.org (lib/relay.ts); off = phone to phone only
   sightings: boolean; // send my seen cases to misionmascota.org as sightings (lib/sightings.ts)
+  spread: boolean; // send all carry receipts I hold to misionmascota.org (lib/spread.ts); off = only those about my cases
   mapTiles: boolean; // draw OpenStreetMap tiles under the maps; off = dots on a plain ground, nothing fetched
   volunteer: boolean; // volunteer mode (docs/roles.md): the only role that is chosen; family and keeper come from my cases
   seekFor: string; // which of my open lost/found cases Home's list serves (lib/roles.ts): an id, 'all' for none, '' = auto
@@ -51,6 +52,7 @@ export const DEFAULTS: Settings = {
   minScore: 82,
   relay: true,
   sightings: true,
+  spread: true,
   mapTiles: true,
   volunteer: false,
   seekFor: '',
