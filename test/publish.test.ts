@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { canPublish, caseDocument, publishProblems, sha256Hex, signedMessage, STORY_MIN } from '../src/lib/publish';
+import { canPublish, caseDocument, MIN_PHOTOS, publishGaps, publishProblems, sha256Hex, signedMessage, siteNudge, STORY_MIN, type Publication } from '../src/lib/publish';
 import { fichaId, linkedImportIds } from '../src/lib/linked';
 import { toB64url } from '../src/lib/bytes';
 import { MM_AUTHOR } from '../src/lib/wire';
@@ -11,7 +11,14 @@ const base = (o: Partial<PetCase> = {}): PetCase => ({
   state: 'Buenos Aires', city: 'Lanús', zone: null, lat: -34.705, lng: -58.391,
   photo: new Uint8Array([1, 2, 3]), pd: null, photoUrl: null, hd: null, hdd: null, hdUrl: null, ph: null, contact: 'IG @toby',
   url: null, v: 1, t: 1765000000000, exp: 1775000000000, au: 'me', sig: null,
-  hops: 0, src: 'me', mine: 1, watch: 0, rx: 0, ...o,
+  hops: 0, src: 'me', mine: 1, watch: 0, rx: 0, gal: [shot(1), shot(2)], ...o,
+});
+function shot(n: number) {
+  return { d: new Uint8Array(16).fill(n), hd: null, ph: String(n).repeat(16) };
+}
+const pub = (o: Partial<Publication> = {}): Publication => ({
+  status: 'pending', email: 'a••@example.com', resends_left: 3, code_expires_at: null, failure: null, pet_id: null, url: null,
+  post_status: null, token: 'tok', ...o,
 });
 
 describe('publishing a case on misionmascota.org', () => {
@@ -25,10 +32,40 @@ describe('publishing a case on misionmascota.org', () => {
 
   it('says what the site would refuse before sending', () => {
     expect(publishProblems(base())).toEqual([]);
-    const problems = publishProblems(base({ photo: null, name: null, desc: 'corto', state: null, city: null, lat: null, size: null, sex: 'U' }));
+    const problems = publishProblems(base({ photo: null, gal: null, name: null, desc: 'corto', state: null, city: null, lat: null, size: null, sex: 'U' }));
     expect(problems).toHaveLength(7);
     expect(problems.join(' ')).toContain(String(STORY_MIN));
     expect(publishProblems(base({ kind: 'F', name: null }))).toEqual([]);
+  });
+
+  it('asks for at least three photos, lost or found, and says how many more', () => {
+    expect(MIN_PHOTOS).toBe(3);
+    for (const kind of ['L', 'F'] as const) {
+      const one = publishGaps(base({ kind, gal: null }));
+      expect(one).toHaveLength(1);
+      expect(one[0]).toMatchObject({ field: 'photos', short: '2 fotos más' });
+      expect(publishGaps(base({ kind, gal: [shot(1)] }))[0].short).toBe('1 foto más');
+      expect(publishGaps(base({ kind, photo: null, gal: null }))[0].short).toBe('3 fotos');
+      expect(publishGaps(base({ kind }))).toEqual([]);
+    }
+  });
+
+  it('points each gap at its field in the form', () => {
+    const gaps = publishGaps(base({ gal: null, name: ' ', sex: 'U', size: null, desc: null, state: null, city: null }));
+    expect(gaps.map((g) => g.field)).toEqual(['photos', 'name', 'traits', 'sex', 'desc', 'state', 'city']);
+    expect(gaps.every((g) => g.text && g.short)).toBe(true);
+  });
+
+  it('reminds about my open case until it is on the site', () => {
+    expect(siteNudge(base({ city: null }), null, true)).toMatchObject({ kind: 'missing', gaps: [{ field: 'city' }] });
+    expect(siteNudge(base(), null, true)).toEqual({ kind: 'ready' });
+    expect(siteNudge(base(), null, false)).toBeNull(); // the site takes no cases now: nothing to offer
+    expect(siteNudge(base(), pub(), false)).toEqual({ kind: 'code', email: 'a••@example.com' }); // already sent: still say so
+    expect(siteNudge(base(), pub({ status: 'failed', failure: 'Sin foto' }), true)).toEqual({ kind: 'failed', why: 'Sin foto' });
+    expect(siteNudge(base(), pub({ status: 'published', pet_id: 1 }), true)).toBeNull();
+    expect(siteNudge(base({ st: 'R' }), null, true)).toBeNull();
+    expect(siteNudge(base({ kind: 'S' }), null, true)).toBeNull();
+    expect(siteNudge(base({ mine: 0, src: 'peer' }), null, true)).toBeNull();
   });
 
   it('asks more than saving on the phone does', () => {

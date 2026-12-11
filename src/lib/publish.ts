@@ -17,6 +17,7 @@ import type { PetCase } from './types';
 
 export const PREFIX = 'mm-app-case/1';
 export const STORY_MIN = 30;
+export const MIN_PHOTOS = 3; // the site refuses fewer (StoreAppCaseRequest::MIN_PHOTOS)
 export const MAX_PHOTOS = 6;
 
 export type Privacy = 1 | 2 | 3;
@@ -87,21 +88,68 @@ export function siteConfig(now = Date.now()): Promise<SiteConfig | null> {
 /** Only lost and found cases of mine can go to the site. */
 export const canPublish = (c: PetCase) => c.mine === 1 && c.src === 'me' && (c.kind === 'L' || c.kind === 'F');
 
+/** Where in the case form each missing piece is filled in (an element id there, see CaseForm). */
+export type PublishField = 'photos' | 'name' | 'sex' | 'traits' | 'desc' | 'state' | 'city';
+export interface PublishProblem {
+  field: PublishField;
+  text: string; // the whole sentence, for the form and the case page
+  short: string; // a few words, for a one-line reminder
+}
+
+/** Photos of the case on this phone: the main one and the gallery. */
+export const photoCount = (c: PetCase) => (c.photo ? 1 : 0) + (c.gal?.length ?? 0);
+
 /**
  * What the site should refuse, in words, so the form can say it before sending. Stricter than saving on the phone
- * (comparable in match.ts): a post there is read by people, so it needs a photo, a story and a locality too.
+ * (comparable in match.ts): a post there is read by people, so it needs photos, a story and a locality too.
+ * Same rules as the site's StoreAppCaseRequest: change both together (docs/site-publish-requirements.md).
  */
-export function publishProblems(c: PetCase): string[] {
-  const out: string[] = [];
-  if (!c.photo) out.push('Agregá una foto del animal.');
-  if (c.kind === 'L' && !c.name?.trim()) out.push('Escribí el nombre de tu mascota.');
-  if ((c.desc?.trim().length ?? 0) < STORY_MIN) out.push(`Contá qué pasó en la descripción (al menos ${STORY_MIN} letras): es lo que leen los grupos de búsqueda.`);
-  if (!comparable(c)) out.push('Elegí el tamaño y al menos un color.');
-  if (c.kind === 'L' && c.sex === 'U') out.push('Elegí si es macho o hembra: quien busca a su mascota lo sabe.');
-  if (!c.state) out.push('Elegí la provincia.');
-  if (!c.city?.trim()) out.push('Completá la localidad: el sitio lista los casos por localidad.');
+export function publishGaps(c: PetCase): PublishProblem[] {
+  const out: PublishProblem[] = [];
+  const n = photoCount(c);
+  if (n < MIN_PHOTOS) {
+    out.push({
+      field: 'photos',
+      short: n ? `${MIN_PHOTOS - n} ${MIN_PHOTOS - n === 1 ? 'foto más' : 'fotos más'}` : `${MIN_PHOTOS} fotos`,
+      text: n ? `Agregá ${MIN_PHOTOS - n} ${MIN_PHOTOS - n === 1 ? 'foto más' : 'fotos más'}: hacen falta al menos ${MIN_PHOTOS} (de frente, de costado y alguna seña).`
+        : `Agregá al menos ${MIN_PHOTOS} fotos del animal: de frente, de costado y alguna seña.`,
+    });
+  }
+  if (c.kind === 'L' && !c.name?.trim()) out.push({ field: 'name', short: 'el nombre', text: 'Escribí el nombre de tu mascota.' });
+  if (!comparable(c)) out.push({ field: 'traits', short: 'tamaño y color', text: 'Elegí el tamaño y al menos un color.' });
+  if (c.kind === 'L' && c.sex === 'U') out.push({ field: 'sex', short: 'macho o hembra', text: 'Elegí si es macho o hembra: quien busca a su mascota lo sabe.' });
+  if ((c.desc?.trim().length ?? 0) < STORY_MIN) {
+    out.push({ field: 'desc', short: 'una descripción más larga', text: `Contá qué pasó en las señas particulares (al menos ${STORY_MIN} letras, tenés ${c.desc?.trim().length ?? 0}): es lo que leen los grupos de búsqueda.` });
+  }
+  if (!c.state) out.push({ field: 'state', short: 'la provincia', text: 'Elegí la provincia.' });
+  if (!c.city?.trim()) out.push({ field: 'city', short: 'la localidad', text: 'Completá la localidad: el sitio lista los casos por localidad.' });
   return out;
 }
+
+export const publishProblems = (c: PetCase): string[] => publishGaps(c).map((p) => p.text);
+
+/** What my case still needs to reach misionmascota.org, for a reminder outside the case page. Null: nothing to say. */
+export type SiteNudge =
+  | { kind: 'missing'; gaps: PublishProblem[] } // the site would refuse it as it is
+  | { kind: 'ready' } // complete, never sent
+  | { kind: 'code'; email: string } // sent, the e-mailed code not typed yet
+  | { kind: 'failed'; why: string }; // confirmed, the site could not publish it
+
+export function siteNudge(c: PetCase, pub: Publication | null, accepting: boolean): SiteNudge | null {
+  if (!canPublish(c) || c.st !== 'A') return null;
+  if (pub) {
+    if (pub.status === 'pending') return { kind: 'code', email: pub.email };
+    if (pub.status === 'failed') return { kind: 'failed', why: pub.failure ?? 'No se pudo publicar.' };
+    return null;
+  }
+  if (!accepting) return null;
+  const gaps = publishGaps(c);
+  return gaps.length ? { kind: 'missing', gaps } : { kind: 'ready' };
+}
+
+/** "Not on the site, thanks": the family chose to keep this case on phones only. Stops the reminders, not the case page. */
+export const siteSkipped = (caseId: string) => kvGet<1 | null>(`pubSkip:${caseId}`, null);
+export const skipSite = (caseId: string, skip: boolean) => kvSet(`pubSkip:${caseId}`, skip ? 1 : null);
 
 /** The case as the site reads it: MEIDAM-AR codes, nothing about the phone or its contacts. */
 export function caseDocument(c: PetCase): Record<string, unknown> {

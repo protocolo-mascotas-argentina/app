@@ -20,7 +20,7 @@
   } from '../lib/vocab';
   import type { Kind, PetCase, Sex, Species, YNU } from '../lib/types';
   import { CHANNEL_TYPES, MAX_CONTACT, format, parse, sameChannel, serialize, type Channel } from '../lib/contact';
-  import { siteConfig, STORY_MIN } from '../lib/publish';
+  import { canPublish, getPublication, MIN_PHOTOS, publishGaps, siteConfig, type PublishField } from '../lib/publish';
   import { loadStaff } from '../lib/staff';
   import { breedName, breedsFor, resolveBreed } from '../lib/breeds';
   import { comparable } from '../lib/match';
@@ -77,10 +77,32 @@
   let picked = $state<boolean[]>(offered.map((o) => shown.some((x) => sameChannel(x, o))));
   const contact = $derived(serialize(offered.filter((_, i) => picked[i])));
   if (existing?.gal) void loadShots(existing).then((s) => (shots = s));
-  // New lost and found cases may also go to misionmascota.org, when the site takes them.
+  // Lost and found cases may also go to misionmascota.org, when the site takes them: new ones, and mine never sent.
   let siteOpen = $state(false);
   let publishToo = $state(true);
-  if (!existing && app.online) void siteConfig().then((cfg) => (siteOpen = !!cfg?.accepting));
+  if (app.online && (!existing || (canPublish(existing) && existing.st === 'A'))) {
+    void Promise.all([siteConfig(), existing ? getPublication(existing.id) : null]).then(([cfg, pub]) => (siteOpen = !!cfg?.accepting && !pub));
+  }
+  // What the site would still refuse, live while the form is filled (the same check the case page makes before sending).
+  const gaps = $derived(
+    c.kind === 'S' ? [] : publishGaps({ ...c, sex: sex ?? 'U', gal: c.photo ? shots.filter((x) => x.thumb).map((x) => x.item) : null }),
+  );
+  const wantsSite = $derived(siteOpen && publishToo && c.kind !== 'S');
+  const photosShort = $derived(wantsSite && gaps.some((g) => g.field === 'photos'));
+  // #/editar/…?falta=photos, from the case page or a reminder: straight to the field that is missing.
+  const falta = untrack(() => route.query.get('falta')) as PublishField | null;
+  let flash = $state<PublishField | null>(null);
+  function toField(f: PublishField) {
+    const el = document.getElementById(`f-${f}`);
+    if (!el) return;
+    el.scrollIntoView({ behavior: 'smooth', block: 'center' });
+    el.querySelector<HTMLElement>('input:not([type=file]),select,textarea')?.focus({ preventScroll: true });
+    flash = f;
+    setTimeout(() => flash === f && (flash = null), 2500);
+  }
+  $effect(() => {
+    if (falta) setTimeout(() => toField(falta), 300); // after the gallery and layout settle
+  });
 
   async function pickMore(e: Event) {
     const input = e.target as HTMLInputElement;
@@ -201,8 +223,10 @@
         void Notification.requestPermission().then((p) => p === 'granted' && registerPeriodic());
       }
       if (!existing && signed.kind === 'S') void thankForSighting(); // seen is no role: say where it goes, or offer the chosen one
-      else toast(existing ? 'Caso actualizado' : 'Caso guardado. Compartilo con otros teléfonos para que circule.');
-      go(`caso/${encodeURIComponent(draft.id)}${siteOpen && publishToo && draft.kind !== 'S' ? '?publicar=1' : ''}`);
+      else if (wantsSite && gaps.length) {
+        toast(`${existing ? 'Caso actualizado' : 'Caso guardado'} en este teléfono. Todavía no está en misionmascota.org: ${gaps.length === 1 ? 'falta 1 dato' : `faltan ${gaps.length} datos`}.`, 6000);
+      } else toast(existing ? 'Caso actualizado' : 'Caso guardado. Compartilo con otros teléfonos para que circule.');
+      go(`caso/${encodeURIComponent(draft.id)}${wantsSite ? '?publicar=1' : ''}`);
     } catch (err) {
       error = 'No se pudo guardar: ' + (err as Error).message;
     } finally {
@@ -245,7 +269,7 @@
     <p class="kcap c{c.kind}">{KIND_CAPTION[c.kind]}</p>
   </fieldset>
 
-  <fieldset>
+  <fieldset id={c.photo ? undefined : 'f-photos'} class:flash={flash === 'photos' && !c.photo}>
     <legend>Foto</legend>
     <label class="photo">
       <Photo {c} big />
@@ -253,11 +277,12 @@
       <span class="btn">{c.photo ? 'Cambiar foto' : 'Agregar foto'}</span>
     </label>
     {#if c.photo}<button type="button" class="btn ghost" onclick={() => (c.photo = c.hd = c.ph = null)}>Quitar foto</button>{/if}
+    {#if photosShort && !c.photo}<p class="help warn">Para misionmascota.org hacen falta al menos {MIN_PHOTOS} fotos: empezá por esta.</p>{/if}
     <p class="help">Solo del animal. Se guarda una versión chica, que viaja también por código QR, y una en alta calidad que pasa cuando los teléfonos se conectan directo.</p>
   </fieldset>
 
   {#if c.photo}
-    <fieldset>
+    <fieldset id="f-photos" class:flash={flash === 'photos'}>
       <legend>Más fotos <small>({shots.length}/{MAX_EXTRA})</small></legend>
       {#if shots.length}
         <div class="shots">
@@ -272,6 +297,7 @@
       {#if shots.length < MAX_EXTRA}
         <label class="btn more">Agregar fotos<input type="file" accept="image/*" multiple onchange={pickMore} /></label>
       {/if}
+      {#if photosShort}<p class="help warn">Para misionmascota.org hacen falta al menos {MIN_PHOTOS} fotos en total: tenés {1 + shots.length}.</p>{/if}
       <p class="help">Otros ángulos, manchas, collar. Ayudan a reconocerlo y a compararlo por foto. Pasan a otro teléfono cuando se conectan directo.</p>
     </fieldset>
   {/if}
@@ -284,9 +310,9 @@
       {/each}
     </div>
     {#if c.kind === 'L'}
-      <label>Nombre <input bind:value={c.name} maxlength="100" autocomplete="off" /></label>
+      <label id="f-name" class:flash={flash === 'name'}>Nombre <input bind:value={c.name} maxlength="100" autocomplete="off" /></label>
     {/if}
-    <span class="lbl" id="sex-lbl">Sexo <small>(obligatorio)</small></span>
+    <span class="lbl" id="sex-lbl"><span id="f-sex" class:flash={flash === 'sex'}>Sexo</span> <small>(obligatorio)</small></span>
     <div class="seg" role="radiogroup" aria-labelledby="sex-lbl" aria-describedby="sex-note">
       {#each ['M', 'F', 'U'] as const as s}
         <label class:on={sex === s}><input type="radio" bind:group={sex} value={s as Sex} />{SEX[s]}</label>
@@ -297,7 +323,7 @@
       {:else if sex === 'U'}Se va a comparar con machos y con hembras.
       {:else}¿Estás seguro? Un macho nunca se compara con una hembra: si el sexo está mal, tu {c.kind === 'L' ? 'mascota' : 'caso'} no aparece en las comparaciones. Si dudás, elegí «No sé».{/if}
     </p>
-    <span class="lbl">Tamaño <small>(obligatorio)</small></span>
+    <span class="lbl" id="f-traits" class:flash={flash === 'traits'}>Tamaño <small>(obligatorio)</small></span>
     <div class="seg wrap">
       {#each SIZES_FOR[c.sp] as n}
         <label class:on={c.size === n}><input type="radio" bind:group={c.size} value={n} />{SIZE[n]}</label>
@@ -374,7 +400,7 @@
     <label>Raza <input bind:value={c.breed} maxlength="80" placeholder="Mestizo, caniche…" list="breeds" autocomplete="off" /></label>
     <datalist id="breeds">{#each breedList as b (b.id)}<option value={b.name}></option>{/each}</datalist>
     {#if bid != null && breedName(bid) !== c.breed?.trim()}<p class="help">Se compara como {breedName(bid)}.</p>{/if}
-    <label>Señas particulares <textarea bind:value={c.desc} maxlength="2000" rows="3" placeholder="Collar rojo, mancha en el ojo, renguea…"></textarea></label>
+    <label id="f-desc" class:flash={flash === 'desc'}>Señas particulares <textarea bind:value={c.desc} maxlength="2000" rows="3" placeholder="Collar rojo, mancha en el ojo, renguea…"></textarea></label>
   </fieldset>
 
   <fieldset>
@@ -405,13 +431,13 @@
       <p class="help">Tocá el mapa donde {c.kind === 'L' ? 'se perdió' : c.kind === 'F' ? 'lo encontraste' : 'lo viste'}. Acercate con los botones + y −.</p>
     {/if}
     <p class="help">Se guarda con unos 100 m de margen, nunca la dirección exacta.</p>
-    <label>Provincia
+    <label id="f-state" class:flash={flash === 'state'}>Provincia
       <select bind:value={c.state}>
         <option value={null}>Elegí…</option>
         {#each PROVINCES as p}<option value={p}>{p}</option>{/each}
       </select>
     </label>
-    <label>Localidad <input bind:value={c.city} maxlength="60" /></label>
+    <label id="f-city" class:flash={flash === 'city'}>Localidad <input bind:value={c.city} maxlength="60" /></label>
     <label>Barrio o zona <input bind:value={c.zone} maxlength="80" /></label>
   </fieldset>
 
@@ -445,13 +471,21 @@
   </fieldset>
 
   {#if siteOpen && c.kind !== 'S'}
-    <fieldset>
+    <fieldset class="site" class:short={publishToo && gaps.length}>
       <legend>misionmascota.org (opcional)</legend>
       <label class="check"><input type="checkbox" bind:checked={publishToo} /><span>Publicar también en misionmascota.org</span></label>
-      <p class="help">
-        Después de guardarlo te pedimos tu e-mail y te mandamos un código: el caso sale en el sitio solo cuando lo confirmás.
-        Necesita foto, {c.kind === 'L' ? 'nombre, sexo (no «No sé»), ' : ''}provincia, localidad y una descripción de al menos {STORY_MIN} letras.
-      </p>
+      {#if publishToo}
+        {#if gaps.length}
+          <p class="help warn">Así como está, el sitio no lo acepta. Falta:</p>
+          <ul class="todo">
+            {#each gaps as g (g.field)}<li><button type="button" class="linkish" onclick={() => toField(g.field)}>{g.text}</button></li>{/each}
+          </ul>
+          <p class="help">Podés guardarlo igual: queda en este teléfono y lo publicás cuando lo completes.</p>
+        {:else}
+          <p class="help ok">✓ Tiene todo lo que pide el sitio.</p>
+        {/if}
+        <p class="help">Después de guardarlo te pedimos tu e-mail y te mandamos un código: el caso sale en el sitio solo cuando lo confirmás.</p>
+      {/if}
     </fieldset>
   {/if}
 
@@ -631,6 +665,33 @@
   }
   .warn {
     color: var(--warn);
+  }
+  .ok {
+    color: var(--found);
+  }
+  .site.short {
+    border-left: 4px solid var(--warn);
+  }
+  .todo {
+    margin: 0;
+    padding-left: 1.1rem;
+    display: grid;
+    gap: 0.3rem;
+  }
+  .linkish {
+    padding: 0;
+    border: 0;
+    background: none;
+    color: inherit;
+    font: inherit;
+    text-align: left;
+    text-decoration: underline;
+    cursor: pointer;
+  }
+  .flash {
+    outline: 3px solid var(--warn);
+    outline-offset: 3px;
+    border-radius: 8px;
   }
   .check {
     display: flex;

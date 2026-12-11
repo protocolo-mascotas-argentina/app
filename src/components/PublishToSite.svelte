@@ -2,7 +2,7 @@
   import { app, toast } from '../lib/app.svelte';
   import { kvGet } from '../lib/db';
   import {
-    dismissSiteClosed, getPublication, publishProblems, refreshPublication, resendCode, siteConfig, submitCase, verifyCode,
+    dismissSiteClosed, getPublication, publishGaps, refreshPublication, resendCode, siteConfig, submitCase, verifyCode,
     type Privacy, type Publication, type SiteConfig,
   } from '../lib/publish';
   import type { PetCase } from '../lib/types';
@@ -22,8 +22,15 @@
   let code = $state('');
   let busy = $state(false);
   let error = $state('');
+  let el = $state<HTMLElement | null>(null);
 
-  const problems = $derived(publishProblems(c));
+  // Opened on purpose (after saving, from a reminder): the section is far down the case page, bring it up.
+  $effect(() => {
+    if (open && el) el.scrollIntoView({ behavior: 'smooth', block: 'start' });
+  });
+
+  const problems = $derived(publishGaps(c));
+  const fix = (field: string) => `#/editar/${encodeURIComponent(c.id)}?falta=${field}`;
 
   // Read what this phone knows, then ask the site for news (a code typed elsewhere, a post closed on the web).
   $effect(() => {
@@ -100,7 +107,7 @@
 </script>
 
 {#if loaded && (pub || config?.accepting)}
-  <section class="pub">
+  <section class="pub" bind:this={el}>
     <h2>misionmascota.org</h2>
 
     {#if closedOnSite && pub}
@@ -117,17 +124,17 @@
     {/if}
 
     {#if !pub}
-      {#if !showForm}
-        <p class="help">Publicalo también en el sitio: lo ven quienes buscan en la web y entra al buscador de coincidencias.</p>
-        <button class="btn" onclick={() => (showForm = true)} disabled={!app.online}>Publicar en misionmascota.org</button>
-        {#if !app.online}<p class="help">Necesitás conexión.</p>{/if}
-      {:else if problems.length}
-        <p class="help">Antes de publicarlo en el sitio, falta:</p>
-        <ul class="todo">{#each problems as p}<li>{p}</li>{/each}</ul>
-        <div class="row">
-          <a class="btn" href="#/editar/{encodeURIComponent(c.id)}">Completar el caso</a>
-          <button class="btn ghost" onclick={() => (showForm = false)}>Ahora no</button>
+      {#if problems.length}
+        <div class="missing" role="status">
+          <p><strong>Todavía no está publicado en misionmascota.org.</strong> Para que el sitio lo acepte, falta:</p>
+          <ul class="todo">{#each problems as p}<li><a href={fix(p.field)}>{p.text}</a></li>{/each}</ul>
+          <p class="help">Mientras tanto viaja igual entre teléfonos.</p>
+          <a class="btn primary" href={fix(problems[0].field)}>Completar el caso</a>
         </div>
+      {:else if !showForm}
+        <p class="help"><strong>Listo para publicar.</strong> Publicalo también en el sitio: lo ven quienes buscan en la web y entra al buscador de coincidencias.</p>
+        <button class="btn primary" onclick={() => (showForm = true)} disabled={!app.online}>Publicar en misionmascota.org</button>
+        {#if !app.online}<p class="help">Necesitás conexión.</p>{/if}
       {:else}
         <form onsubmit={send}>
           <label class="check date-ok">
@@ -235,6 +242,20 @@
     font-size: 1.4rem;
     letter-spacing: 0.3em;
     text-align: center;
+  }
+  .missing {
+    display: grid;
+    gap: 0.5rem;
+    padding: 0.7rem;
+    border-radius: 10px;
+    border-left: 4px solid var(--warn);
+    background: color-mix(in srgb, var(--warn) 12%, transparent);
+  }
+  .missing .btn {
+    justify-self: start;
+  }
+  .todo a {
+    color: inherit;
   }
   .banner {
     display: grid;

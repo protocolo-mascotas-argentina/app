@@ -4,6 +4,7 @@
   import ListSheet from '../components/ListSheet.svelte';
   import Swipe from '../components/Swipe.svelte';
   import HeartbeatAsk from '../components/HeartbeatAsk.svelte';
+  import SiteAsk from '../components/SiteAsk.svelte';
   import AdoptAsk from '../components/AdoptAsk.svelte';
   import StatsNotice from '../components/StatsNotice.svelte';
   import ReunionAsk from '../components/ReunionAsk.svelte';
@@ -146,7 +147,7 @@
 {#if mine.length}
   <section>
     <h2>Mis casos</h2>
-    {#each mine as c (c.id)}<HeartbeatAsk {c} compact /><AdoptAsk {c} compact />{/each}
+    {#each mine as c (c.id)}<HeartbeatAsk {c} compact /><AdoptAsk {c} compact />{#if c.mine}<SiteAsk {c} />{/if}{/each}
     <ReunionAsk compact />
     <div class="cards" class:grid>
       {#each mine as c (c.id)}
