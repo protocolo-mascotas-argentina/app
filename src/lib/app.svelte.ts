@@ -29,6 +29,7 @@ import { enforceTombs, pullTombs } from './moderation';
 import { gcBundles } from './receipts';
 import { gcReunions, loadDeclined, loadReunions, type Reunion } from './reunions';
 import { syncSpread } from './spread';
+import { countOpen, countVote, markTold, setStatsOn, syncStats, useSettings, wasTold } from './stats';
 import { creditReunions, gcCarries, loadCarries, type Carry } from './carries';
 import { fetchMyAtt, gcAtts } from './attest';
 
@@ -50,6 +51,7 @@ export const app = $state({
   reunions: [] as Reunion[], // co-signed reunion records held here (reunions.ts)
   carries: [] as Carry[], // co-signed carry receipts held here (carries.ts)
   reunionNo: [] as string[], // pairs whose "¿confirmás?" I answered no
+  statsTold: true, // the one-time notice about usage statistics was shown (stats.ts); false shows the Home card
   toast: '',
   toastAction: null as null | { label: string; run: () => void },
   update: null as null | (() => void),
@@ -141,10 +143,10 @@ async function dropStaleBuild(): Promise<boolean> {
 
 /** Start-up never hangs silently: a blocked database, a slow start or an error each show a screen saying what to do. */
 export async function start() {
-  addEventListener('online', () => ((app.online = true), void pullTombs(), void fetchMyAtt(), void autoImport(), void flushCloses(app.cases), void flushHeartbeats(app.cases), void relay(), void sightings(), void spread()));
+  addEventListener('online', () => ((app.online = true), void pullTombs(), void fetchMyAtt(), void autoImport(), void flushCloses(app.cases), void flushHeartbeats(app.cases), void relay(), void sightings(), void spread(), void stats()));
   // Back in the foreground: the weekly question, for phones whose service worker is not woken in the background,
   // and knocks waiting on misionmascota.org.
-  document.addEventListener('visibilitychange', () => document.visibilityState === 'visible' && app.ready && (void askDue(app.cases), void relay(), void digest()));
+  document.addEventListener('visibilitychange', () => document.visibilityState === 'visible' && app.ready && (void askDue(app.cases), void relay(), void digest(), void countOpen(), void stats()));
   addEventListener('offline', () => (app.online = false));
   addEventListener('mm-db-blocked', () => !app.ready && (app.fail = 'blocked'));
   const slow = setTimeout(() => !app.ready && !app.fail && (app.fail = 'slow'), 12000);
@@ -155,6 +157,9 @@ export async function start() {
     app.settings = settings;
     applyTheme(settings.theme);
     app.channels = channels;
+    useSettings(() => app.settings);
+    await setStatsOn(settings.stats).catch((e) => console.warn('stats switch failed', e));
+    app.statsTold = await wasTold();
     await purgeExpired().catch((e) => console.warn('purge failed', e)); // housekeeping must not stop the app
     await gcVotes().catch((e) => console.warn('vote cleanup failed', e));
     await gcKnocks().catch((e) => console.warn('knock cleanup failed', e));
@@ -183,10 +188,11 @@ export async function start() {
   app.fail = ''; // e.g. the other window was closed and the upgrade went through
   app.ready = true;
   onChange(onDbChange);
+  void countOpen(); // the app ran today (stats.ts)
   void navigator.storage?.persist?.();
   void runMatching().then(reload);
   setTimeout(() => void autoImport(), 3000); // after first paint, so start-up stays quick
-  if (app.online) setTimeout(() => void flushCloses(app.cases).then(() => flushHeartbeats(app.cases)).then(() => relay()).then(() => sightings()).then(() => spread()), 5000); // closes and heartbeats made offline reach misionmascota.org
+  if (app.online) setTimeout(() => void flushCloses(app.cases).then(() => flushHeartbeats(app.cases)).then(() => relay()).then(() => sightings()).then(() => spread()).then(() => stats()), 5000); // closes and heartbeats made offline reach misionmascota.org
   setTimeout(() => void askDue(app.cases).then(() => registerPeriodic()), 6000); // the weekly question
   setTimeout(() => void digest(), 8000); // a volunteer's daily summary
   setInterval(() => document.visibilityState === 'visible' && void relay(), 5 * 60_000); // knocks on misionmascota.org while the app stays open
@@ -203,6 +209,10 @@ export async function updateSettings(patch: Partial<Settings>) {
   if (patch.minScore != null) onDbChange(); // the worker stores matches from the new threshold up
   if (patch.relay) void relay(true); // just turned on: hand over what is waiting and fetch what arrived
   if (patch.sightings) void sightings(); // just turned on: send the seen cases waiting
+  if (patch.stats !== undefined) {
+    await setStatsOn(patch.stats); // off forgets the stats ID, counters and queue
+    if (patch.stats) void countOpen();
+  }
 }
 
 /**
@@ -280,6 +290,19 @@ export async function sightings(cases: PetCase[] = app.cases) {
 export async function spread(force = false) {
   if (!app.ready) return 0;
   return syncSpread(app.settings.spread, app.pk, force);
+}
+
+/** Daily usage statistics to misionmascota.org (lib/stats.ts), unless turned off in Ajustes. */
+export async function stats(force = false) {
+  if (!app.ready || !app.settings.stats) return 0;
+  return syncStats(force);
+}
+
+/** The one-time notice about usage statistics was seen (intro or Home card): from now on they may be sent. */
+export async function statsSeen() {
+  await markTold();
+  app.statsTold = true;
+  void stats(true);
 }
 
 /** Knocks through misionmascota.org, when this phone opted in (Ajustes) and the site carries them. Toasts what arrived. */
@@ -394,6 +417,7 @@ export async function vote(x: string, y: string, val: Val) {
   t.me = val;
   app.votes = new Map(app.votes).set(p, t);
   await castVote(x, y, val);
+  if (val) void countVote();
 }
 /** Knocks and replies addressed to me that I have not opened yet. */
 export const unseenKnocks = (caseId?: string) =>

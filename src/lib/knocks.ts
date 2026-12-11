@@ -7,6 +7,7 @@ import { boxKey, seal, unseal, BOX_OVERHEAD } from './box';
 import { DAY } from './geo';
 import { MAX_CONTACT } from './contact';
 import type { PetCase } from './types';
+import { countKnockOut, countKnocksIn } from './stats';
 
 /**
  * Knocks: how someone reaches the owner of a case without the owner publishing a contact.
@@ -111,6 +112,7 @@ export const allKnocks = async () => (await db()).getAll('knocks');
 
 export async function sendKnock(x: Knock): Promise<void> {
   await (await db()).put('knocks', x);
+  void countKnockOut();
   changed();
 }
 
@@ -267,6 +269,7 @@ export async function gcKnocks(now = Date.now()): Promise<number> {
 
 /** A notice for knocks that just reached me. */
 export async function notifyKnocks(fresh: Knock[]): Promise<void> {
+  void countKnocksIn(fresh.length);
   if (!fresh.length || typeof Notification === 'undefined' || Notification.permission !== 'granted') return;
   const reg = await navigator.serviceWorker?.getRegistration();
   for (const x of fresh.slice(0, 3)) {

@@ -3,6 +3,7 @@ import { getCase, kvGet } from './db';
 import { queueDigest, urgent } from './digest';
 import type { Settings } from './settings';
 import { KIND, SPECIES } from './vocab';
+import { countMatches } from './stats';
 
 let worker: Worker | null = null;
 let running: Promise<MatchRow[]> | null = null;
@@ -16,6 +17,7 @@ export function runMatching(): Promise<MatchRow[]> {
     worker.postMessage('run');
   }).finally(() => (running = null));
   return running.then(async (fresh) => {
+    void countMatches(fresh.length);
     if (fresh.length) await notify(fresh);
     return fresh;
   });

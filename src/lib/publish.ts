@@ -55,6 +55,8 @@ export interface SiteConfig {
   account?: boolean; // any account can link this phone (lib/staff.ts); missing on older sites
   review?: boolean; // sightings without an account wait for a moderator (lib/sightings.ts)
   review_hours?: number; // ...and are approved by themselves after this many hours; 0: never
+  stats?: boolean; // the site takes usage statistics (lib/stats.ts); missing on older sites
+  stats_salt?: { id: string; s: string }; // this year's salt for hashed case IDs in them
   terms_url: string;
   privacy_url: string;
 }

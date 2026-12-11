@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { countClosed } from '../lib/stats';
   import { siteLink } from '../lib/sitelink';
   import { fichaId } from '../lib/linked';
   import CaseCard from '../components/CaseCard.svelte';
@@ -197,6 +198,7 @@
     if (!c) return;
     const id = c.id;
     await putCase(await signCase({ ...$state.snapshot(c), st, v: c.v + 1, t: Date.now() }));
+    if (st !== 'A' && c.st === 'A' && c.mine) void countClosed(st);
     const msg = st === 'R' ? '¡Qué alegría! Al compartir, los demás teléfonos también lo van a ver como reunido.' : 'Caso actualizado.';
     // My last open lost/found case just closed: no role left, so offer the one that is chosen.
     if (st !== 'A' && !seekers(app.cases).some((x) => x.id !== id)) offerVolunteer(msg);

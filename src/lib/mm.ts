@@ -10,6 +10,7 @@ import { colorNamesToHex, COLOR_BY_HEX, COLORS } from './vocab';
 import { toMeidam } from './meidam';
 import { linkedImportIds } from './linked';
 import type { Interest, Kind, PetCase } from './types';
+import { countArrivals } from './stats';
 
 export const MM_API = (import.meta.env.VITE_MM_API as string | undefined) ?? 'https://misionmascota.org/api/v1';
 
@@ -132,12 +133,14 @@ export async function saveMM(pets: MMPet[]): Promise<{ added: number; updated: n
   let added = 0;
   let updated = 0;
   const ids: string[] = [];
+  const fresh: PetCase[] = [];
   for (const p of pets) {
     const c = fromMM(p);
     if (!c || linked.has(c.id)) continue;
     const e = await tx.store.get(c.id);
     if (!e) {
       await tx.store.put(c);
+      fresh.push(c);
       added++;
     } else if (e.v !== c.v || e.photoUrl !== c.photoUrl || e.hdUrl !== c.hdUrl || e.desc !== c.desc || e.colors.join() !== c.colors.join()) {
       await tx.store.put({ ...c, photo: e.photoUrl === c.photoUrl ? e.photo : null, ph: e.photoUrl === c.photoUrl ? e.ph : null, mine: e.mine, watch: e.watch, src: 'mm' });
@@ -147,6 +150,7 @@ export async function saveMM(pets: MMPet[]): Promise<{ added: number; updated: n
   }
   await tx.done;
   if (added || updated) changed();
+  void countArrivals(fresh, 'import');
   return { added, updated, ids };
 }
 

@@ -22,6 +22,7 @@ export interface Settings {
   spread: boolean; // send all carry receipts I hold to misionmascota.org (lib/spread.ts); off = only those about my cases
   mapTiles: boolean; // draw OpenStreetMap tiles under the maps; off = dots on a plain ground, nothing fetched
   volunteer: boolean; // volunteer mode (docs/roles.md): the only role that is chosen; family and keeper come from my cases
+  stats: boolean; // send daily usage statistics to misionmascota.org (lib/stats.ts, docs/stats.md)
   seekFor: string; // which of my open lost/found cases Home's list serves (lib/roles.ts): an id, 'all' for none, '' = auto
 }
 
@@ -56,6 +57,7 @@ export const DEFAULTS: Settings = {
   mapTiles: true,
   volunteer: false,
   seekFor: '',
+  stats: true,
 };
 
 export async function loadSettings(): Promise<Settings> {

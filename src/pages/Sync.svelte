@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { countSync } from '../lib/stats';
   import { onDestroy, onMount } from 'svelte';
   import { importBundle, makeBundleFile, shareFile } from '../lib/bundle';
   import { route, go } from '../lib/router.svelte';
@@ -312,6 +313,7 @@
   async function finish() {
     peer?.close();
     peer = null;
+    void countSync(result.via, result.sent, rec.k === 'peer' ? rec.p : null);
     if (rec.ids.length) {
       rec.how = result.via;
       rec.t = Date.now();

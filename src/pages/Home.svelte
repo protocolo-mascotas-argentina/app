@@ -5,6 +5,7 @@
   import Swipe from '../components/Swipe.svelte';
   import HeartbeatAsk from '../components/HeartbeatAsk.svelte';
   import AdoptAsk from '../components/AdoptAsk.svelte';
+  import StatsNotice from '../components/StatsNotice.svelte';
   import ReunionAsk from '../components/ReunionAsk.svelte';
   import { app, isChecked, matchesOf, toast, toggleChecked, updateSettings } from '../lib/app.svelte';
   import { needsHelp } from '../lib/needs';
@@ -139,6 +140,8 @@
   <h1 class="brand"><img src="./icons/logo-horizontal.png" alt="Misión Mascota" width="173" height="36" /></h1>
   {#if !app.online}<span class="pill">Sin conexión</span>{/if}
 </header>
+
+<StatsNotice />
 
 {#if mine.length}
   <section>

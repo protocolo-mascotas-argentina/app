@@ -4,6 +4,7 @@
   import { putCase } from '../lib/db';
   import { signCase } from '../lib/wire';
   import { closeOnSite } from '../lib/publish';
+  import { countClosed } from '../lib/stats';
   import PersonChip from './PersonChip.svelte';
   import type { PetCase } from '../lib/types';
 
@@ -39,6 +40,7 @@
     if (!c) return;
     closeNext = null;
     await putCase(await signCase({ ...($state.snapshot(c) as PetCase), st: 'R', v: c.v + 1, t: Date.now() }));
+    void countClosed('R');
     toast('¡Qué alegría! Confirmado y cerrado como reunido.');
     void closeOnSite(c.id, 'R').catch(() => {});
   }

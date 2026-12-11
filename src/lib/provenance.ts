@@ -7,6 +7,7 @@ import { MM_AUTHOR } from './wire';
 import { blockSender } from './knocks';
 import { loadContacts, saveContacts, withContact } from './contacts';
 import type { PetCase, Via, ViaKind } from './types';
+import { countArrivalIds } from './stats';
 
 /**
  * Where each case came from, so a bad batch can be undone (docs/trust.md, phase 1).
@@ -85,6 +86,7 @@ export async function saveSession(x: Session): Promise<void> {
   } else list.push(x);
   await kvSet('sessions', pruneSessions(list));
   await countBrought(x.p, x.ids.length);
+  void countArrivalIds(x.ids, x.how);
   changed();
 }
 

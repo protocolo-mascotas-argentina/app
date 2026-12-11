@@ -12,7 +12,7 @@
   import ShareLink from './pages/ShareLink.svelte';
   import Review from './pages/Review.svelte';
   import Intro from './components/Intro.svelte';
-  import { app, dismissToast, setImportPreset, updateSettings } from './lib/app.svelte';
+  import { app, dismissToast, setImportPreset, statsSeen, updateSettings } from './lib/app.svelte';
   import type { ImportPreset } from './lib/settings';
   import { back, go, route } from './lib/router.svelte';
   import type { Goal } from './lib/roles';
@@ -21,6 +21,7 @@
   const replay = $derived(route.name === 'intro');
   async function introDone(preset: ImportPreset, goal: Goal) {
     if (!app.settings.introSeen) await updateSettings({ introSeen: Date.now() });
+    if (!app.statsTold) await statsSeen(); // the intro says it
     if (goal === 'help') await updateSettings({ volunteer: true });
     if (goal && goal !== 'help') go(`nuevo?tipo=${goal}`); // straight to the case form, kind picked
     else if (replay) back();

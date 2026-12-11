@@ -17,6 +17,7 @@
   import { versionLabel } from '../lib/version';
   import { DONATE_URL, SOURCE_URL } from '../lib/config';
   import { siteConfig } from '../lib/publish';
+  import { preview } from '../lib/stats';
   import { blockedInfo, blockedKeys, unblockSender, type BlockedInfo } from '../lib/knocks';
   import { loadSessions, pruneSessions, summarize, type Session } from '../lib/provenance';
   import SyncSummary from '../components/SyncSummary.svelte';
@@ -52,7 +53,16 @@
   let staffError = $state('');
   let staffUnlinkAsk = $state(false);
 
+  // "Ver qué se envía": the days waiting to go out and the last one misionmascota.org took (stats.ts).
+  let statsShown = $state('');
+  async function showStats() {
+    if (statsShown) return void (statsShown = '');
+    const p = await preview();
+    statsShown = JSON.stringify({ hoy: p.today && { ...p.today, peers: p.today.peers.length }, enCola: p.queued, ultimoEnviado: p.last }, null, 2);
+  }
+
   onMount(async () => {
+    if (route.query.get('seccion') === 'estadisticas') void tick().then(() => document.getElementById('estadisticas')?.scrollIntoView({ behavior: 'smooth' }));
     staff = await loadStaff();
     if (!app.online) return;
     void siteConfig().then((c) => {
@@ -250,6 +260,13 @@
     <Toggle title="Constancias de la red" checked={app.settings.spread} onchange={(on) => updateSettings({ spread: on })}>
       Cuando un caso publicado en misionmascota.org pasa en persona de un teléfono a otro, los dos firman una constancia. Mandarlas al sitio sube esos casos en el muro. El sitio ve qué teléfono le pasó qué caso a cuál y en qué semana (por sus claves, sin nombres ni contactos), y quién se cruzó con quién. Apagado, mandás solo las de tus propios casos.
     </Toggle>
+    <div id="estadisticas">
+      <Toggle title="Estadísticas de uso" checked={app.settings.stats} onchange={(on) => ((statsShown = ''), updateSettings({ stats: on }))}>
+        Una vez por día, a Misión Mascota: si abriste la app, versión y tipo de teléfono, cuántos intercambios hiciste y por qué medio, cuántos casos tenés, recibiste y pasaste, votos y avisos (solo cuántos), y tu zona aproximada (provincia y un área de unos 30 km, sacada de tu zona o tus casos, nunca del GPS). Los casos van con un código sacado de su identificador que no se puede leer, para medir cuánto y qué tan rápido viajan. Va con un número al azar propio de las estadísticas: nunca tu clave, tu nombre ni tus contactos. Si no hay conexión, se guardan hasta 30 días. Apagado, no se manda nada y se borra lo guardado.
+      </Toggle>
+      {#if app.settings.stats}<p><button class="btn ghost small" onclick={showStats}>{statsShown ? 'Ocultar' : 'Ver qué se envía'}</button></p>{/if}
+      {#if statsShown}<pre class="stats">{statsShown}</pre><p class="help">Los identificadores de los casos se reemplazan por su código al enviarse.</p>{/if}
+    </div>
     <Toggle title="Importación automática" checked={app.settings.autoImport !== 'off'} onchange={(on) => setPreset(on ? 'small' : 'off')}>
       Trae casos públicos de misionmascota.org en segundo plano cuando hay conexión.
     </Toggle>
@@ -516,5 +533,15 @@
     position: absolute;
     inset: 0;
     opacity: 0;
+  }
+  pre.stats {
+    max-height: 18rem;
+    overflow: auto;
+    font-size: 0.75rem;
+    padding: 0.6rem;
+    border-radius: 8px;
+    background: var(--card);
+    white-space: pre-wrap;
+    word-break: break-all;
   }
 </style>

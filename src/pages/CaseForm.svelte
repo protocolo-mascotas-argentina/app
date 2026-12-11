@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { countCreated } from '../lib/stats';
   import Photo from '../components/Photo.svelte';
   import LinkEditor from '../components/LinkEditor.svelte';
   import Bytes from '../components/Bytes.svelte';
@@ -194,6 +195,7 @@
       };
       const signed = await signCase(draft);
       await putCase(signed);
+      if (!existing) void countCreated(signed);
       if (signed.kind === 'S') void sightings([signed]); // to misionmascota.org as a sighting, unless off in Ajustes
       if (!existing && typeof Notification !== 'undefined' && Notification.permission === 'default') {
         void Notification.requestPermission().then((p) => p === 'granted' && registerPeriodic());

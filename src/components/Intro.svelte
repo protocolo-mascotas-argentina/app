@@ -338,7 +338,7 @@
         </svg>
       </div>
       <h2>Una app hecha entre todos</h2>
-      <p>Misión Mascota es <b>software libre</b>, hecho por voluntarios. Los casos viajan de teléfono a teléfono, sin empresa ni moderadores en el medio: cada persona cuida lo que comparte. Algunas funciones extra usan internet para mejorar la experiencia, y podés apagarlas en Ajustes, en «Funciones con internet».</p>
+      <p>Misión Mascota es <b>software libre</b>, hecho por voluntarios. Los casos viajan de teléfono a teléfono, sin empresa ni moderadores en el medio: cada persona cuida lo que comparte. Algunas funciones extra usan internet para mejorar la experiencia, y podés apagarlas en Ajustes, en «Funciones con internet». Entre ellas, la app manda cada día <b>estadísticas de uso</b> a Misión Mascota, sin tu nombre, tus contactos ni tu ubicación exacta, para saber cuánto crece la red.</p>
       <ul class="tips">
         <li>Compartí solo los datos que quieras hacer públicos.</li>
         <li>Verificá siempre antes de entregar o recibir un animal.</li>
@@ -349,7 +349,7 @@
         <ul class="rules">
           <li>Misión Mascota es <b>software libre y abierto</b>, hecho por voluntarios. Se ofrece <b>tal cual, sin garantías</b> de ningún tipo.</li>
           <li>La red de casos <b>no depende de ningún servidor</b> ni tiene moderadores: <b>nadie revisa</b> lo que se publica y nadie puede borrarlo de otros teléfonos.</li>
-          <li>Algunas funciones secundarias sí usan un servidor para que la app funcione mejor: traer casos de misionmascota.org, mandar ahí los animales que viste, pasar avisos por el sitio, conectar teléfonos que están en redes distintas y mostrar el fondo del mapa. No hacen falta para que la red funcione y <b>podés desactivarlas en Ajustes, en «Funciones con internet»</b>. Publicar un caso en el sitio o buscar coincidencias ahí también usan el servidor, pero solo cuando las tocás.</li>
+          <li>Algunas funciones secundarias sí usan un servidor para que la app funcione mejor: traer casos de misionmascota.org, mandar ahí los animales que viste, pasar avisos por el sitio, mandar estadísticas de uso (cuántos teléfonos usan la app, cuántos casos circulan y por qué zona, sin nombres, contactos ni ubicación exacta), conectar teléfonos que están en redes distintas y mostrar el fondo del mapa. No hacen falta para que la red funcione y <b>podés desactivarlas en Ajustes, en «Funciones con internet»</b>. Publicar un caso en el sitio o buscar coincidencias ahí también usan el servidor, pero solo cuando las tocás.</li>
           <li>Lo que compartas puede llegar a desconocidos y no se puede retirar.</li>
           <li>Desconfiá de quien pida dinero o datos por adelantado. Para encontrarte con alguien, elegí un lugar público y andá con una persona de confianza.</li>
           <li>Las comparaciones para revisar y los votos son sugerencias: <b>verificá siempre</b> antes de entregar o recibir un animal.</li>
