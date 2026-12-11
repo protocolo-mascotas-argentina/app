@@ -122,6 +122,64 @@ With `stats` false or missing the phone keeps counting and queueing (30 days) bu
   - **Map:** active phones and case arrivals per province and per cell for one week, picked from the last 26.
     Tables with bars, not a drawn map (no map library in the admin yet).
 
+## Reach shown to the family
+
+Decided 2026-12-11. The family sees how many phones hold its case, to push it to keep sharing. The holdings
+(`app_stat_holdings`) are the only data that cover every case, every arrival path (QR, files, imports included) and
+that fall when phones drop a case, so they make the headline. Carry receipts (docs/spread.md) stay as the second
+line: fewer, but signed.
+
+### Rules
+
+- **Display only, never a payoff.** The reach is unsigned and inflatable. It never lights velitas, bumps, ranks or
+  shows on the public wall or post page. Only the case's own phone and the family dashboard on the site show it.
+- **"Now" is last complete ISO week.** `now` = distinct stats IDs (not `suspect`) whose holdings for the previous
+  ISO week list the hash; `prev` = the week before; `ever` = distinct stats IDs with an arrival of the hash this salt
+  year. The current week is skipped: its holdings arrive through the week as phones close days.
+- **Lower bound, said so.** Phones with stats off, offline for weeks or uninstalled without a last report are missing.
+  Copy says "unos N" / "al menos N", never an exact claim.
+- **Small numbers hidden.** Below 3 the site answers `null` and the app shows the share nudge instead of a count, so a
+  new case does not show a discouraging 0 or 1.
+- **Own cases only, by the app's choice.** The phone asks only about its open cases (`c.mine`, `st === 'A'`). The salt
+  is public config, so anyone holding a case could ask about it too; accepted (a count of phones is not sensitive).
+- **Follows the stats switch.** Stats off: the phone does not ask (off means nothing). `acceptStats` off on the site:
+  503, the app hides the line.
+
+### Wire
+
+`POST /api/v1/app-stats/reach`, JSON, no signature, no stats ID:
+
+```jsonc
+{ "salt": "2026", "h": ["<h>", …] }      // ≤ 50 hashes, same hashing as reports
+// answer
+{ "week": "2026-W49", "reach": { "<h>": { "now": 37, "prev": 25, "ever": 52 } | null } }
+```
+
+- 409 for a salt not taken (as reports). Throttle `mobile-app-stats-reach`: 30 a minute per address.
+- Hashes the site never saw are answered `null` like small counts, so the answer does not tell seen from unseen.
+
+### App
+
+- `src/lib/reach.ts`: `pullReach()` once a day with the other online jobs (after `pushStats`), kv `stats:reach`
+  (`{week, at, reach: {caseId: {now, prev, ever}}}`); kept through the week, cleared for closed cases.
+- Case page (own, open case), replacing the current carry line with:
+  > 📱 **Tu caso está guardado en unos 37 teléfonos** (+12 desde la semana pasada)
+  > 9 lo recibieron en persona de mano en mano. Compartilo con alguien más para que llegue más lejos.
+
+  The carry line (`reachOf`) shows only for site-linked cases with a count; the delta only when `prev` is known and
+  `now > prev`. With `null` or no answer: "Compartilo de teléfono a teléfono: cada teléfono que lo guarda lo pasa a
+  otros."
+- Milestones: 10, 25, 50, 100, 250, 500 phones `now`, one notification each per case (else toast at next open), kv
+  `stats:milestones`: "Tu caso ya está guardado en unos 50 teléfonos. ¡Seguí compartiendo!". Never for a drop.
+- Home card of my open cases gets a small "📱 37" chip from the same cache.
+
+### Site
+
+- `AppStats::reach(saltId, hashes)` from `app_stat_holdings` / `app_stat_arrivals`, excluding `suspect` IDs.
+- Family dashboard ("Llegó en persona a N teléfonos" today) adds "Guardado en unos N teléfonos" for its posts,
+  hashing `mm:<pet>` and the post's published app case ID itself; same rules (last complete week, hidden below 3,
+  hidden while `acceptStats` is off).
+
 ## Done
 
 - App: `src/lib/stats.ts`, `components/StatsNotice.svelte`, the toggle and "Ver qué se envía" in Ajustes →
@@ -130,8 +188,14 @@ With `stats` false or missing the phone keeps counting and queueing (30 days) bu
   `Admin\AppStatsController` (`/sistema/app-movil/estadisticas`), `StoreAppStatsRequest`, the two commands, the
   switch in App móvil. Tests: `tests/Feature/MobileApp/AppStatsTest.php`. The hash is pinned on both sides
   (`mm:4242` under the test salt → `YPS7JyW46tc`).
+- Reach: app `src/lib/reach.ts` (pulled from `stats()` in app.svelte.ts, `app.reach`), the case page block and the
+  📱 chip on CaseCard; tests `test/reach.test.ts`. Site `AppStats::reach` / `reachOfPost`,
+  `AppStatsController::reach` (throttle `mobile-app-stats-reach`), `dashboard/_post-reach.blade.php` in the family
+  panel; tests in `AppStatsTest`.
 
 ## Open
 
-- Whether to show any aggregate publicly later (not now: admin only).
+- Whether to show any aggregate publicly later (not now: admin only; reach goes to the family only, see above).
+- Reach for carriers: "los casos que pasaste están en N teléfonos" on the person page or after a sync (asks about
+  cases not mine; wait for real numbers).
 - Privacy policy text on the site must mention the stats before `acceptStats` is turned on.

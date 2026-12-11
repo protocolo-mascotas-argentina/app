@@ -48,6 +48,7 @@
   import { back, go, route } from '../lib/router.svelte';
   import type { PetCase } from '../lib/types';
   import { reachOf, sitePetId } from '../lib/carries';
+  import { growth } from '../lib/reach';
   import { COAT, COLLAR_BY_HEX, COLOR_BY_HEX, EYE_BY_HEX, KIND, KIND_TAG, KIND_VERB, PATTERN, SEX, SIZE, SPECIES, STATUS, TAIL, YNU_LABEL, agoText, longDate, reasonEs, yearsOld } from '../lib/vocab';
 
   let { id }: { id: string } = $props();
@@ -350,14 +351,18 @@
     {/if}
   </section>
 
-  {#if c.mine && sitePetId(c) !== null}
-    {@const reach = reachOf(c.id, app.carries)}
-    <p class="help">
-      {reach
-        ? `Tu caso llegó en persona a ${reach} teléfono${reach === 1 ? '' : 's'} que no lo tenía${reach === 1 ? '' : 'n'}, que sepas.`
-        : 'Todavía no sabés de teléfonos que lo hayan recibido en persona.'}
-      Compartilo de teléfono a teléfono: así llega a más gente.
-    </p>
+  {#if c.mine && c.st === 'A'}
+    {@const held = app.reach[c.id]}
+    {@const carried = sitePetId(c) !== null ? reachOf(c.id, app.carries) : 0}
+    <div class="reach">
+      {#if held}
+        <p><span aria-hidden="true">📱</span> <b>Tu caso está guardado en unos {held.now} teléfonos</b>{#if growth(held)} <span class="up">({growth(held)} desde la semana pasada)</span>{/if}</p>
+      {/if}
+      <p class="help">
+        {#if carried}{carried} lo recibi{carried === 1 ? 'ó' : 'eron'} en persona, de mano en mano.{/if}
+        {held || carried ? 'Compartilo con alguien más para que llegue más lejos.' : 'Compartilo de teléfono a teléfono: cada teléfono que lo guarda lo pasa a otros.'}
+      </p>
+    </div>
   {/if}
   {#if c.mine}
     {#key c.id}<HeartbeatAsk {c} focus={latido === '1' || latido === 'no'} onclose={close} />{/key}
@@ -862,5 +867,12 @@
   }
   .contact small {
     color: var(--muted);
+  }
+  .reach p {
+    margin: 0.25rem 0;
+  }
+  .reach .up {
+    color: var(--brand);
+    font-weight: 600;
   }
 </style>

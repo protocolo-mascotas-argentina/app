@@ -35,6 +35,7 @@ const QUEUE = 'stats:queue';
 const LAST = 'stats:last'; // the last report the site took, as sent (for "Ver qué se envía")
 const WEEK = 'stats:week'; // ISO week of the last full held set
 const TOLD = 'stats:told';
+export const REACH_KEY = 'stats:reach'; // reach.ts: how many phones hold my cases, as the site last answered
 
 /** kv read where a stored null (left by turning the switch off) counts as missing. */
 const kvGet = async <T>(key: string, fallback: T): Promise<T> => (await kvRaw<T | null>(key, fallback)) ?? fallback;
@@ -93,8 +94,11 @@ let on = false;
 /** Set from the settings at start-up and whenever the switch changes. Off forgets everything. */
 export async function setStatsOn(value: boolean): Promise<void> {
   on = value;
-  if (!value) for (const k of [ID, DAY_KEY, QUEUE, LAST, WEEK]) await kvSet(k, null);
+  if (!value) for (const k of [ID, DAY_KEY, QUEUE, LAST, WEEK, REACH_KEY]) await kvSet(k, null);
 }
+
+/** Whether stats are on (the switch in Ajustes), as last set. */
+export const statsOn = () => on;
 
 export const wasTold = () => kvGet<boolean>(TOLD, false);
 export const markTold = () => kvSet(TOLD, true);

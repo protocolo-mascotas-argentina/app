@@ -52,6 +52,8 @@ The site dedupes by (petId, receiverPk); either path, first one wins.
 - **Carrier, in the app:** local tally, "ayudaste a mover 12 casos, 3 subieron en el muro". No server identity.
 - **Public post:** count of phones carrying it (no names, no keys).
 - **Family:** "tu caso llegó a 37 teléfonos" in the app and the site dashboard.
+  Since 2026-12-11 the headline is the stats reach ("guardado en unos N teléfonos", docs/stats.md, display only)
+  and the carry count is the second line ("N lo recibieron en persona").
 - **Reunion credit:** carriers holding a case get told when it reunites (the close already travels to them).
 
 ## Phases

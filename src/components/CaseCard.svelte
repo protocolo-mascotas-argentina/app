@@ -18,6 +18,7 @@
   const dupe = $derived(sameLinkCases(c, app.cases).length > 0);
   // My name for the author, only when I gave one: cards stay short for everyone else.
   const who = $derived(!c.mine && app.contacts[c.au]?.name ? app.contacts[c.au] : null);
+  const held = $derived(c.mine && c.st === 'A' ? app.reach[c.id]?.now : undefined);
   const place = $derived([c.zone, c.city, c.state === 'Ciudad Autónoma de Buenos Aires' ? 'CABA' : c.state].filter(Boolean).slice(0, 2).join(', '));
 </script>
 
@@ -32,6 +33,7 @@
       {#if c.kind === 'F' && c.st === 'A' && c.adopt}<span class="st" title="Busca hogar si no aparece su familia">Busca hogar</span>{/if}
       {#if dupe}<span class="st urgent" title="Otro caso del mismo tipo tiene el mismo link">¿Duplicado?</span>{/if}
       {#if checked}<span class="chk" title="Revisado"><svg viewBox="0 0 24 24" width="12" height="12" aria-hidden="true"><path d="M5 12.5l4.5 4.5L19 7.5" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round" /></svg>Revisado</span>{/if}
+      {#if held}<span class="st" title="Teléfonos que guardan tu caso, la semana pasada">📱 {held}</span>{/if}
       {#if score != null}<span class="score">{score}%</span>{/if}
     </div>
     <strong><SexIcon sex={c.sex} />{c.name || SPECIES[c.sp]}{c.size ? ` · ${SIZE[c.size]}` : ''}</strong>

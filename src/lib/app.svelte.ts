@@ -31,6 +31,7 @@ import { gcReunions, loadDeclined, loadReunions, type Reunion } from './reunions
 import { syncSpread } from './spread';
 import { countOpen, countVote, markTold, setStatsOn, syncStats, useSettings, wasTold } from './stats';
 import { creditReunions, gcCarries, loadCarries, type Carry } from './carries';
+import { loadReach, pullReach, tellMilestones, type Reach } from './reach';
 import { fetchMyAtt, gcAtts } from './attest';
 
 /** App-wide state. Cases live in IndexedDB; this is the in-memory view the screens read. */
@@ -50,6 +51,7 @@ export const app = $state({
   blocked: new Set() as Set<string>, // keys I blocked (knocks.ts, provenance.ts)
   reunions: [] as Reunion[], // co-signed reunion records held here (reunions.ts)
   carries: [] as Carry[], // co-signed carry receipts held here (carries.ts)
+  reach: {} as Record<string, Reach>, // phones holding each of my open cases, last complete week (reach.ts)
   reunionNo: [] as string[], // pairs whose "¿confirmás?" I answered no
   statsTold: true, // the one-time notice about usage statistics was shown (stats.ts); false shows the Home card
   toast: '',
@@ -160,6 +162,7 @@ export async function start() {
     useSettings(() => app.settings);
     await setStatsOn(settings.stats).catch((e) => console.warn('stats switch failed', e));
     app.statsTold = await wasTold();
+    app.reach = (await loadReach().catch(() => null))?.reach ?? {};
     await purgeExpired().catch((e) => console.warn('purge failed', e)); // housekeeping must not stop the app
     await gcVotes().catch((e) => console.warn('vote cleanup failed', e));
     await gcKnocks().catch((e) => console.warn('knock cleanup failed', e));
@@ -210,7 +213,8 @@ export async function updateSettings(patch: Partial<Settings>) {
   if (patch.relay) void relay(true); // just turned on: hand over what is waiting and fetch what arrived
   if (patch.sightings) void sightings(); // just turned on: send the seen cases waiting
   if (patch.stats !== undefined) {
-    await setStatsOn(patch.stats); // off forgets the stats ID, counters and queue
+    await setStatsOn(patch.stats); // off forgets the stats ID, counters, queue and reach
+    if (!patch.stats) app.reach = {};
     if (patch.stats) void countOpen();
   }
 }
@@ -295,7 +299,22 @@ export async function spread(force = false) {
 /** Daily usage statistics to misionmascota.org (lib/stats.ts), unless turned off in Ajustes. */
 export async function stats(force = false) {
   if (!app.ready || !app.settings.stats) return 0;
-  return syncStats(force);
+  const sent = await syncStats(force);
+  void reach(force);
+  return sent;
+}
+
+/** How many phones hold my open cases (lib/reach.ts), once a day with the stats; tells new milestones. */
+async function reach(force = false) {
+  if (!app.ready || !app.settings.stats || !navigator.onLine) return;
+  try {
+    const r = await pullReach(app.cases, force);
+    if (!r || !app.settings.stats) return;
+    app.reach = r.reach;
+    await tellMilestones(r.reach, app.cases, (text) => toast(text, 6000));
+  } catch (e) {
+    console.warn('reach failed', e);
+  }
 }
 
 /** The one-time notice about usage statistics was seen (intro or Home card): from now on they may be sent. */
